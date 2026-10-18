@@ -1,3 +1,4 @@
+import { registerSessionTransferWorkspace } from "./session-transfer-workspace"
 import { SnapshotLink } from "@ericsanchezok/synergy-harness/session/snapshot-link"
 import { FileLink } from "./file/link"
 import { SnapshotRestore } from "@ericsanchezok/synergy-harness/session/snapshot-restore"
@@ -14,10 +15,19 @@ import { Worktree } from "./workspace/worktree"
 import { WorkspaceFileImport } from "@ericsanchezok/synergy-harness/workspace/file-import"
 import { WorkspaceFileService } from "./workspace-file/service"
 import { registerWorkspaceIdentityMigrations } from "./workspace/identity-migration"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { Global } from "@ericsanchezok/synergy-harness/global"
+import { WorkspaceBinding, WorkspaceCatalog } from "@ericsanchezok/synergy-harness/workspace"
 
 const log = Log.create({ service: "runtime.workspace" })
 
 const workspaceServices: SessionWorkspaceRuntime.Provider = {
+  async homeWorkspace() {
+    const directory = path.join(Global.Path.root, "workspaces", "home")
+    await fs.mkdir(directory, { recursive: true })
+    return WorkspaceCatalog.projection(await WorkspaceBinding.register("home", directory))
+  },
   withWorktree: (directory, sessionID, fn) => Worktree.withUse(directory, sessionID, fn),
   createWorktree: (input) => Worktree.create(input),
   enterWorktree: (input) => Worktree.enter(input),
@@ -35,6 +45,7 @@ const workspaceServices: SessionWorkspaceRuntime.Provider = {
 
 export function registerWorkspace(coordinator = new WorkspaceCoordinator()) {
   registerWorkspaceIdentityMigrations()
+  registerSessionTransferWorkspace()
   SnapshotLink.register({ type: (filename) => FileLink.type(filename) })
   SnapshotRestore.register(WorkspaceFileRestore)
   WorkspaceFileImport.register(WorkspaceFileService)

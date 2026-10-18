@@ -106,6 +106,9 @@ import type {
   BrowserCreateAnnotationResponses,
   BrowserCreateProfileErrors,
   BrowserCreateProfileResponses,
+  BrowserDataContextErrors,
+  BrowserDataContextInput,
+  BrowserDataContextResponses,
   BrowserDiagnosticsErrors,
   BrowserDiagnosticsRequest,
   BrowserDiagnosticsResponses,
@@ -117,9 +120,13 @@ import type {
   BrowserOpenPage,
   BrowserOpenPageErrors,
   BrowserOpenPageResponses,
+  BrowserPreviewErrors,
+  BrowserPreviewResponses,
   BrowserProfileCreate,
   BrowserProfilesErrors,
   BrowserProfilesResponses,
+  BrowserReleaseDataContextErrors,
+  BrowserReleaseDataContextResponses,
   BrowserSessionErrors,
   BrowserSessionResponses,
   ChannelAppResetErrors,
@@ -331,6 +338,8 @@ import type {
   HolosThreadGetResponses,
   HolosVerifyErrors,
   HolosVerifyResponses,
+  HostConnectionPeersErrors,
+  HostConnectionPeersResponses,
   LatticeRunApproveErrors,
   LatticeRunApproveResponses,
   LatticeRunCancelErrors,
@@ -814,6 +823,36 @@ import type {
   SessionTodoResponses,
   SessionToolActivityErrors,
   SessionToolActivityResponses,
+  SessionTransferActivateErrors,
+  SessionTransferActivateResponses,
+  SessionTransferActivation,
+  SessionTransferArchiveErrors,
+  SessionTransferArchiveResponses,
+  SessionTransferCancelErrors,
+  SessionTransferCancellation,
+  SessionTransferCancellationsErrors,
+  SessionTransferCancellationsResponses,
+  SessionTransferCancelResponses,
+  SessionTransferCommitErrors,
+  SessionTransferCommitResponses,
+  SessionTransferCompleteCancellationErrors,
+  SessionTransferCompleteCancellationResponses,
+  SessionTransferCompleteErrors,
+  SessionTransferCompleteResponses,
+  SessionTransferDestinationErrors,
+  SessionTransferDestinationResponses,
+  SessionTransferDiscardErrors,
+  SessionTransferDiscardResponses,
+  SessionTransferHostErrors,
+  SessionTransferHostResponses,
+  SessionTransferPrepare,
+  SessionTransferPrepareErrors,
+  SessionTransferPrepareResponses,
+  SessionTransferReceipt,
+  SessionTransferStageErrors,
+  SessionTransferStageResponses,
+  SessionTransferStatusErrors,
+  SessionTransferStatusResponses,
   SessionTurnExecutionErrors,
   SessionTurnExecutionResponses,
   SessionUnrollbackErrors,
@@ -989,6 +1028,18 @@ class HeyApiRegistry<T> {
 
   set(value: T, key?: string): void {
     this.instances.set(key ?? this.defaultKey, value)
+  }
+}
+
+export class HostConnection extends HeyApiClient {
+  /**
+   * List paired remote Hosts
+   */
+  public peers<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<HostConnectionPeersResponses, HostConnectionPeersErrors, ThrowOnError>({
+      url: "/host-connection/peers",
+      ...options,
+    })
   }
 }
 
@@ -5493,7 +5544,7 @@ export class Session extends HeyApiClient {
   /**
    * Cancel Light Loop
    *
-   * Stop active session work and completion review, then clear the Light Loop workflow.
+   * Stop active session work, then clear the Light Loop workflow.
    */
   public cancelLightloop<ThrowOnError extends boolean = false>(
     parameters: {
@@ -5529,7 +5580,7 @@ export class Session extends HeyApiClient {
   /**
    * Get Light Loop terminal status
    *
-   * Read the authoritative terminal status of the most recent Light Loop on a session. Terminal Light Loops clear the interactive workflow, so the durable terminal record is the only way to distinguish approval, exhaustion, timeout, cancellation, and failure.
+   * Read the authoritative terminal status of the most recent Light Loop on a session. Terminal Light Loops clear the interactive workflow, so the durable terminal record is the only way to distinguish completion, timeout, cancellation, and failure.
    */
   public getLightloopTerminal<ThrowOnError extends boolean = false>(
     parameters: {
@@ -10322,6 +10373,485 @@ export class Question extends HeyApiClient {
   }
 }
 
+export class SessionTransfer extends HeyApiClient {
+  /**
+   * Session transfer host
+   */
+  public host<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionTransferHostResponses, SessionTransferHostErrors, ThrowOnError>({
+      url: "/session-transfer/host",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Session transfer cancellations
+   */
+  public cancellations<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionTransferCancellationsResponses,
+      SessionTransferCancellationsErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}/cancellations",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Session transfer completeCancellation
+   */
+  public completeCancellation<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      migrationID: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "migrationID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferCompleteCancellationResponses,
+      SessionTransferCompleteCancellationErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}/cancellations/{migrationID}/complete",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Session transfer stage
+   */
+  public stage<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scopeID?: string
+      file?: Blob | File
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { in: "body", key: "file" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferStageResponses,
+      SessionTransferStageErrors,
+      ThrowOnError
+    >({
+      ...formDataBodySerializer,
+      url: "/session-transfer/stage",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": null,
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Session transfer activate
+   */
+  public activate<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scopeID?: string
+      sessionTransferActivation?: SessionTransferActivation
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "sessionTransferActivation", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferActivateResponses,
+      SessionTransferActivateErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/activate",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Session transfer destination
+   */
+  public destination<ThrowOnError extends boolean = false>(
+    parameters: {
+      migrationID: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "migrationID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionTransferDestinationResponses,
+      SessionTransferDestinationErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/destination/{migrationID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Session transfer discard
+   */
+  public discard<ThrowOnError extends boolean = false>(
+    parameters: {
+      migrationID: string
+      directory?: string
+      scopeID?: string
+      sessionTransferCancellation?: SessionTransferCancellation
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "migrationID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "sessionTransferCancellation", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferDiscardResponses,
+      SessionTransferDiscardErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/destination/{migrationID}/discard",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Session transfer status
+   */
+  public status<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionTransferStatusResponses,
+      SessionTransferStatusErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Session transfer prepare
+   */
+  public prepare<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+      sessionTransferPrepare?: SessionTransferPrepare
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "sessionTransferPrepare", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferPrepareResponses,
+      SessionTransferPrepareErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}/prepare",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Download frozen Session transfer
+   */
+  public archive<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionTransferArchiveResponses,
+      SessionTransferArchiveErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}/archive",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Session transfer commit
+   */
+  public commit<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+      sessionTransferReceipt?: SessionTransferReceipt
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "sessionTransferReceipt", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferCommitResponses,
+      SessionTransferCommitErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}/commit",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Session transfer complete
+   */
+  public complete<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+      sessionTransferReceipt?: SessionTransferReceipt
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "sessionTransferReceipt", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferCompleteResponses,
+      SessionTransferCompleteErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}/complete",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Session transfer cancel
+   */
+  public cancel<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      SessionTransferCancelResponses,
+      SessionTransferCancelErrors,
+      ThrowOnError
+    >({
+      url: "/session-transfer/{sessionID}/cancel",
+      ...options,
+      ...params,
+    })
+  }
+}
+
 export class Cortex extends HeyApiClient {
   /**
    * List Cortex tasks
@@ -12667,7 +13197,7 @@ export class Loop extends HeyApiClient {
   /**
    * Complete BlueprintLoop
    *
-   * Mark a BlueprintLoop as completed.
+   * Return an already accepted BlueprintLoop. An unfinished loop requires its recorded reviewer to call blueprint_loop_approve.
    */
   public complete<ThrowOnError extends boolean = false>(
     parameters: {
@@ -14015,6 +14545,172 @@ export class Asset extends HeyApiClient {
 }
 
 export class Browser extends HeyApiClient {
+  /**
+   * Preview an anonymous public webpage
+   *
+   * Read public metadata or a fixed-commit GitHub source excerpt without using a website identity or creating a Browser page.
+   */
+  public preview<ThrowOnError extends boolean = false>(
+    parameters: {
+      path_directory: string
+      query_directory?: string
+      scopeID?: string
+      mode?: "scope"
+      url?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "path",
+              key: "path_directory",
+              map: "directory",
+            },
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            { in: "query", key: "scopeID" },
+            { in: "query", key: "mode" },
+            { in: "body", key: "url" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserPreviewResponses, BrowserPreviewErrors, ThrowOnError>({
+      url: "/{directory}/browser/preview",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Prepare browser profile data access
+   */
+  public dataContext<ThrowOnError extends boolean = false>(
+    parameters: {
+      path_directory: string
+      query_directory?: string
+      scopeID?: string
+      mode?: "session" | "scope"
+      sessionID?: string
+      presentation?: "auto" | "native"
+      protocolVersion?: number
+      sinceSeq?: number
+      epoch?: string
+      nativeTicket?: string
+      browserDataContextInput?: BrowserDataContextInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "path",
+              key: "path_directory",
+              map: "directory",
+            },
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            { in: "query", key: "scopeID" },
+            { in: "query", key: "mode" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "presentation" },
+            { in: "query", key: "protocolVersion" },
+            { in: "query", key: "sinceSeq" },
+            { in: "query", key: "epoch" },
+            { in: "query", key: "nativeTicket" },
+            { key: "browserDataContextInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserDataContextResponses, BrowserDataContextErrors, ThrowOnError>({
+      url: "/{directory}/browser/data-context",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Release browser profile data access
+   */
+  public releaseDataContext<ThrowOnError extends boolean = false>(
+    parameters: {
+      path_directory: string
+      contextId: string
+      query_directory?: string
+      scopeID?: string
+      mode?: "session" | "scope"
+      sessionID?: string
+      presentation?: "auto" | "native"
+      protocolVersion?: number
+      sinceSeq?: number
+      epoch?: string
+      nativeTicket?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            {
+              in: "path",
+              key: "path_directory",
+              map: "directory",
+            },
+            { in: "path", key: "contextId" },
+            {
+              in: "query",
+              key: "query_directory",
+              map: "directory",
+            },
+            { in: "query", key: "scopeID" },
+            { in: "query", key: "mode" },
+            { in: "query", key: "sessionID" },
+            { in: "query", key: "presentation" },
+            { in: "query", key: "protocolVersion" },
+            { in: "query", key: "sinceSeq" },
+            { in: "query", key: "epoch" },
+            { in: "query", key: "nativeTicket" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      BrowserReleaseDataContextResponses,
+      BrowserReleaseDataContextErrors,
+      ThrowOnError
+    >({
+      url: "/{directory}/browser/data-context/{contextId}",
+      ...options,
+      ...params,
+    })
+  }
+
   /**
    * Open a browser page
    */
@@ -16446,6 +17142,8 @@ export class SynergyClient extends HeyApiClient {
     SynergyClient.__registry.set(this, args?.key)
   }
 
+  hostConnection = new HostConnection({ client: this.client })
+
   global = new Global({ client: this.client })
 
   project = new Project({ client: this.client })
@@ -16495,6 +17193,8 @@ export class SynergyClient extends HeyApiClient {
   permission = new Permission({ client: this.client })
 
   question = new Question({ client: this.client })
+
+  sessionTransfer = new SessionTransfer({ client: this.client })
 
   cortex = new Cortex({ client: this.client })
 

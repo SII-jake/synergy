@@ -14,6 +14,7 @@ File restoration receipts live below each Session’s `file_restore` namespace i
 | `installations/selection-v1.json`                         | Initial installation selection retained by the versioned bootstrap migration               |
 | `installations/activated/`, `installations/sources/`      | Plugin activation receipts and immutable local package source archives                     |
 | `config/`                                                 | Global domain configuration, agents, commands, skills and instructions                     |
+| `workspaces/home/`                                        | Persistent shared default working files for new local Home sessions                        |
 | `data/storage/`                                           | Agent database bootstrap identity, SQLite database, migration backups and transfer records |
 | `data/auth/`                                              | Provider, Holos, MCP and other account credentials                                         |
 | `data/library.db`                                         | Library's independently owned SQLite knowledge database                                    |
@@ -39,6 +40,12 @@ Native Workspace mount receipts live under `state/environments/<environment>/<al
 Removed user Inbox inputs and restoration receipts live at the logical keys `sessions/<scope>/<session>/inbox-removed/<item>`. They retain the complete domain input until Session deletion and never participate in ordinary queue discovery. See [Inbox removal and restoration](../architecture/session-and-messages.md#inbox-removal-and-restoration).
 
 Rollout stores execution intervals at `<owner>/rollout/runs/<run>/intervals/<interval>` alongside its existing run and segment evidence. Interval writes append through the Rollout journal; [execution evidence](../architecture/session-and-messages.md) defines timing, recovery and migration semantics.
+
+## Session migration data
+
+`data/session-transfers/<migration UUID>/` owns frozen `payload.zip`, transient capture chunks and receive files. On a destination, `workspace/` becomes the published private native Workspace after activation and remains there when temporary payloads are cleaned. Migration states, proof hashes/secrets, gates, receiving reservations, cancellation proofs and native Workspace validation receipts live in the agent database under `session_transfer_*` namespaces. See [Session transfer](../architecture/session-transfer.md) for retention, cancellation and recovery semantics.
+
+`host_connection` stores version 1 signing identity, gateway owner, invitations, pairing grants and request nonces. Signing keys and proof data are sensitive Host authority and never enter a Session transfer. [Host connections](../architecture/host-connections.md) owns their lifecycle.
 
 ## Agent database
 

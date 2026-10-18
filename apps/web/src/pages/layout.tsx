@@ -37,7 +37,6 @@ import {
   DesktopWindowChrome,
   MobileDrawer,
   MobileToolsDrawer,
-  ModelUnavailableBanner,
   desktopWindowNativeChromeActive,
 } from "@/components/app-shell"
 import { DialogCreateProject } from "@/components/dialog/dialog-create-project"
@@ -441,6 +440,7 @@ export default function Layout(props: ParentProps) {
       searchOpen={searchOpen()}
       onSearchClose={() => setSearchOpen(false)}
       onSearchOpen={() => setSearchOpen(true)}
+      onCreateProject={createProject}
     >
       {props.children}
     </LayoutContent>
@@ -448,7 +448,12 @@ export default function Layout(props: ParentProps) {
 }
 
 function LayoutContent(
-  props: ParentProps & { searchOpen: boolean; onSearchClose: () => void; onSearchOpen: () => void },
+  props: ParentProps & {
+    searchOpen: boolean
+    onSearchClose: () => void
+    onSearchOpen: () => void
+    onCreateProject: () => void
+  },
 ) {
   const layout = useLayout()
   const platform = usePlatform()
@@ -459,7 +464,13 @@ function LayoutContent(
   const route = createMemo(() => props.children)
   const [builtinMounts, setBuiltinMounts] = createSignal(0)
   const navigation = createMemo(() =>
-    layout.isDesktop() ? <Sidebar integrated={builtinMounts() > 0} onSearchOpen={props.onSearchOpen} /> : null,
+    layout.isDesktop() ? (
+      <Sidebar
+        integrated={builtinMounts() > 0}
+        onSearchOpen={props.onSearchOpen}
+        onCreateProject={props.onCreateProject}
+      />
+    ) : null,
   )
   const shell: PluginShellService = {
     page: () => pluginHost.environment.route().page,
@@ -484,10 +495,7 @@ function LayoutContent(
       <MobileToolsDrawer />
       <DesktopWindowChrome />
       <DesktopNativeTitlebar />
-      <div class="app-shell-notices">
-        <ModelUnavailableBanner />
-        <ConnectionBanner />
-      </div>
+      <ConnectionBanner />
       <SkinRoot>
         <ShellOutlet
           onBuiltinMount={() => {

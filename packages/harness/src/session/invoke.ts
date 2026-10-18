@@ -1,5 +1,7 @@
+import { SessionTransferGate } from "./transfer-gate"
 import { SessionExecutionOwners } from "./execution-owners"
 import { SessionPauseRecovery } from "./pause-recovery"
+import { prepareSessionMigrations } from "../migration"
 import { PrimaryAgentIdentity } from "../agent/primary-identity"
 
 import { ToolIntent } from "./tool-intent"
@@ -21,6 +23,7 @@ import { Log } from "../util/log"
 import { Session } from "."
 import { SessionEvent } from "./event"
 import { Agent } from "../agent/agent"
+import { AgentPermissionContributions } from "../agent/permission-contributions"
 import { Provider } from "../provider/provider"
 import { SessionCompaction } from "./compaction"
 import { Token } from "../util/token"
@@ -68,6 +71,7 @@ import { SessionUserMessageMaterialization } from "./user-message-materializatio
 import { cacheResult, getCachedResult, evictRecallCache } from "./recall"
 
 import { LLM } from "./llm"
+import { AgentTurn } from "./agent-turn"
 import { ScopeContext } from "../scope/context"
 import { Scope } from "../scope"
 import { LoopJob } from "./loop-job"
@@ -428,8 +432,16 @@ export namespace SessionInvoke {
     messages: MessageV2.WithParts[],
     isTopSession: boolean,
     signal: AbortSignal,
+    agent: Agent.Info,
   ): Promise<SessionContextContributions.Collected | undefined> {
-    const input = { sessionID, scopeID, messages, isTopSession, signal }
+    const input = {
+      sessionID,
+      scopeID,
+      messages,
+      isTopSession,
+      signal,
+      agentIdentity: AgentPermissionContributions.identity(agent),
+    }
     if (firstModelPreparation) evictRecallCache(sessionID)
     const [root, model] = await Promise.all([
       firstModelPreparation ? SessionContextContributions.collect(input, "root") : getCachedResult(sessionID),
@@ -479,6 +491,11 @@ export namespace SessionInvoke {
       throw error
     } finally {
       const errors: unknown[] = []
+      try {
+        await SessionManager.finishRootSteering(lease)
+      } catch (error) {
+        errors.push(error)
+      }
       SessionManager.setActivity(sessionID, { phase: "waiting_background" }, { generation: lease.generation })
       const paused = lease.signal.aborted && PausedTurnAbort.is(lease.signal.reason)
       const outcome = paused ? undefined : lease.signal.aborted ? "cancelled" : failure ? "failed" : undefined
@@ -689,6 +706,8 @@ export namespace SessionInvoke {
                 const rollbackActive = (await SessionHistory.storedInfo(sessionID))?.rollback?.canUnrollback === true
 
                 {
+                  using control = await Lock.writeWithSignal(`session-control:${sessionID}`, abort)
+                  if (!control || abort.aborted) break
                   using lock = await Lock.write(`session-rollout:${sessionID}:${R.id}`)
                   // Mode-based drain ①: steer items must be materialized BEFORE needsModelCall
                   // so they can trigger a model call in this iteration. Context items follow
@@ -705,6 +724,7 @@ export namespace SessionInvoke {
                   }
 
                   if (!SessionProgress.needsModelCall(msgs, R.id)) {
+                    SessionManager.closeRootSteering(lease)
                     break
                   }
                   processedRootID = R.id
@@ -765,7 +785,10 @@ export namespace SessionInvoke {
                 }
                 const firedSignals = await LoopJob.detectSignals(jobCtx)
 
-                const preJobs = LoopJob.collect("pre", jobCtx, firedSignals)
+                const deferCompaction = firedSignals.includes("compact") && !(await Agent.get(R.agent)).external
+                const preJobs = LoopJob.collect("pre", jobCtx, firedSignals).filter(
+                  (job) => !deferCompaction || job.type !== "compaction",
+                )
                 if (preJobs.length > 0) {
                   const result = await LoopJob.execute(preJobs, jobCtx)
                   if (result === "stop") break
@@ -943,11 +966,7 @@ export namespace SessionInvoke {
                   toolDisplay: (toolName) => toolDisplayByName.get(toolName),
                 })
 
-                // Shallow structural copy: duplicates message/part references but shares
-                // the heavy string payloads (tool outputs, text content) to avoid the
-                // memory cost of a full deep clone while still isolating msgs from
-                // downstream mutations (reminder wrapping, plugin transforms).
-                let sessionMessages = msgs.map((m) => ({ ...m, parts: [...m.parts] }))
+                let sessionMessages = MessageV2.copyForTransform(msgs)
 
                 // Ephemerally wrap non-root user-origin steer messages with a reminder.
                 // Only user-origin steer (mid-run interruptions) get wrapped; cortex/agenda
@@ -1028,6 +1047,7 @@ export namespace SessionInvoke {
                     sessionMessages.filter((message) => !RuntimeAdvisory.read(message.info)),
                     isTopSession,
                     lease.signal,
+                    agent,
                   ),
                 ]).catch(async (error) => {
                   await completeAssistantWithError({ sessionID, processor, model, error, abort })
@@ -1052,7 +1072,7 @@ export namespace SessionInvoke {
 
                 // Layered system prompt assembly: stable → semi-stable → dynamic
                 // This ordering maximizes prompt caching by keeping static content first.
-                let systemParts: string[] = []
+                let systemParts: string[] = [RuntimeAdvisory.protocol]
                 let systemCacheBreakpoint: number | undefined
                 let lateSystemParts: string[] = [ToolIntent.guidance, AttachmentDelivery.guidance().response]
                 const advisorySources: RuntimeAdvisory.Source[] = [
@@ -1179,15 +1199,20 @@ export namespace SessionInvoke {
                 }
 
                 // Layer 6: Dynamic advisory context — cortex reminders and time context
-                if (cortexReminder) appendAdvisory("cortex", cortexReminder)
+                if (cortexReminder) {
+                  lateSystemParts.push(cortexReminder.text)
+                  advisorySources.push(...cortexReminder.sources)
+                }
 
-                if (step === 1 && lastFinished?.time.completed) {
+                if (
+                  lastFinished?.time.completed &&
+                  (advisoryHistory ? !R.metadata?.runtimeContextTimeRecorded : firstModelPreparation)
+                ) {
                   const elapsed = R.time.created - lastFinished.time.completed
                   if (elapsed > 0) {
-                    appendAdvisory(
-                      "time",
-                      `<time-context>\nTime since your last response: ${formatElapsed(elapsed)}\n</time-context>`,
-                    )
+                    const text = `<time-context>\nThis input arrived at ${new Date(R.time.created).toISOString()}, ${formatElapsed(elapsed)} after the previous completed response. This describes the input arrival, not the current time.\n</time-context>`
+                    lateSystemParts.push(text)
+                    advisorySources.push({ id: "time", kind: "event", state: "present", text })
                   }
                 }
                 const observation = advisoryHistory
@@ -1218,21 +1243,27 @@ export namespace SessionInvoke {
                   baseline: SessionMemoryPressure.currentSnapshot(),
                 })
                 await memoryTurn.stabilizeBeforeProjection()
-                let modelSessionMessages = WorkflowUserWrapper.projectMessages({
-                  messages: sessionMessages,
-                  session,
-                  agent,
-                  root: R,
-                })
-                const modelProjection = MessageV2.projectModelMessages(modelSessionMessages, {
-                  maxHistoryImages: jobCtx.compactionMaxHistoryImages,
-                  model: {
-                    providerID: model.providerID,
-                    modelID: model.id,
-                    profileID: producingProvider?.profileID,
-                    apiModelID: model.api.id,
-                  },
-                })
+                function projectHistory() {
+                  const messages = WorkflowUserWrapper.projectMessages({
+                    messages: sessionMessages,
+                    session,
+                    agent,
+                    root: R!,
+                  })
+                  return {
+                    messages,
+                    projection: MessageV2.projectModelMessages(messages, {
+                      maxHistoryImages: jobCtx.compactionMaxHistoryImages,
+                      model: {
+                        providerID: model.providerID,
+                        modelID: model.id,
+                        profileID: producingProvider?.profileID,
+                        apiModelID: model.api.id,
+                      },
+                    }),
+                  }
+                }
+                let { messages: modelSessionMessages, projection: modelProjection } = projectHistory()
                 const { converted, dropped, failed } = modelProjection.sanitization
                 if (converted + dropped + failed > 0) {
                   log.info("model prompt sanitized non-JSON-safe values", {
@@ -1244,7 +1275,7 @@ export namespace SessionInvoke {
                 }
                 const projectedHistoryBytes = LLMTurnMemory.estimateBytes(modelProjection.messages)
                 memoryTurn.projected({ historyAfterBytes: projectedHistoryBytes })
-                let preparedMessages = [
+                const prepareMessages = () => [
                   ...modelProjection.messages,
                   ...(isLastStep
                     ? [
@@ -1255,40 +1286,88 @@ export namespace SessionInvoke {
                       ]
                     : []),
                 ]
+                let preparedMessages = prepareMessages()
 
+                const buildPromptPlan = () =>
+                  PromptBudgeter.buildPlan({
+                    sessionID,
+                    agent: agent.name,
+                    messageID: R!.id,
+                    model,
+                    system: systemParts,
+                    systemCacheBreakpoint,
+                    messages: preparedMessages,
+                    lateSystem: lateSystemParts,
+                    toolDefinitions,
+                  }).catch(async (error) => {
+                    await completeAssistantWithError({ sessionID, processor, model, error, abort })
+                    return undefined
+                  })
                 const promptPlanTimer = log.time("promptBudgeter.buildPlan")
-                let promptPlan = await PromptBudgeter.buildPlan({
-                  sessionID,
-                  agent: agent.name,
-                  messageID: R.id,
-                  model,
-                  system: systemParts,
-                  systemCacheBreakpoint,
-                  messages: preparedMessages,
-                  lateSystem: lateSystemParts,
-                  toolDefinitions,
-                }).catch(async (error) => {
-                  await completeAssistantWithError({ sessionID, processor, model, error, abort })
-                  return undefined
-                })
+                let promptPlan = await buildPromptPlan()
                 promptPlanTimer.stop()
                 if (!promptPlan) break
 
-                const calibration = buildCalibration(msgs, model)
-                const encryptedReasoningTokens = PromptBudgeter.reasoningReplayTokens(modelSessionMessages)
                 const requestedMaxOutputTokens = runtimeState().maxOutputTokensByMessage.get(R.id)
+                const decidePrompt = (calibration?: PromptBudgeter.Calibration) =>
+                  PromptBudgeter.decide(promptPlan!, model.limit, model.id, {
+                    overflowThreshold: jobCtx.compactionOverflowThreshold,
+                    calibration,
+                    maxOutputTokens: requestedMaxOutputTokens,
+                    encryptedReasoningTokens: PromptBudgeter.reasoningReplayTokens(modelSessionMessages),
+                  }).catch(async (error) => {
+                    await completeAssistantWithError({ sessionID, processor, model, error, abort })
+                    return undefined
+                  })
                 const promptDecideTimer = log.time("promptBudgeter.decide")
-                let promptDecision = await PromptBudgeter.decide(promptPlan, model.limit, model.id, {
-                  overflowThreshold: jobCtx.compactionOverflowThreshold,
-                  calibration,
-                  maxOutputTokens: requestedMaxOutputTokens,
-                  encryptedReasoningTokens,
-                }).catch(async (error) => {
-                  await completeAssistantWithError({ sessionID, processor, model, error, abort })
-                  return undefined
-                })
+                let promptDecision = await decidePrompt(buildCalibration(msgs, model))
                 promptDecideTimer.stop()
                 if (!promptDecision) break
+                let promptPruning = SessionCompaction.pruningRevision(msgs)
+
+                // Provenance: docs/decisions/implemented/bug-fix/2026-10-16-pressure-driven-task-safe-pruning.md
+                // Local adaptation: reuse the existing prompt-pressure decision and remeasure after canonical pruning.
+                if (promptDecision.shouldCompact || promptDecision.contextExceeded) {
+                  let pruned: MessageV2.ToolPart[]
+                  try {
+                    pruned = await SessionCompaction.prune({ sessionID, messages: msgs, modelID: model.id, abort })
+                    abort.throwIfAborted()
+                  } catch (error) {
+                    await completeAssistantWithError({ sessionID, processor, model, error, abort })
+                    break
+                  }
+                  if (pruned.length) {
+                    const updated = new Map(pruned.map((part) => [part.id, part]))
+                    msgs = msgs.map((message) => ({
+                      ...message,
+                      parts: message.parts.map((part) => updated.get(part.id) ?? part),
+                    }))
+                    promptPruning = SessionCompaction.pruningRevision(msgs)
+                    sessionMessages = sessionMessages.map((message) => ({
+                      ...message,
+                      parts: message.parts.map((part) => {
+                        const saved = updated.get(part.id)
+                        if (
+                          part.type !== "tool" ||
+                          part.state.status !== "completed" ||
+                          saved?.state.status !== "completed"
+                        )
+                          return part
+                        return {
+                          ...part,
+                          state: { ...part.state, time: { ...part.state.time, compacted: saved.state.time.compacted } },
+                        }
+                      }),
+                    }))
+                    ;({ messages: modelSessionMessages, projection: modelProjection } = projectHistory())
+                    memoryTurn.projected({ historyAfterBytes: LLMTurnMemory.estimateBytes(modelProjection.messages) })
+                    preparedMessages = prepareMessages()
+                    promptPlan = await buildPromptPlan()
+                    if (!promptPlan) break
+                    promptDecision = await decidePrompt()
+                    if (!promptDecision) break
+                  }
+                }
 
                 const shouldInjectCompaction =
                   !jobCtx.compactionAutoDisabled &&
@@ -1314,14 +1393,47 @@ export namespace SessionInvoke {
                     type: "compaction",
                     auto: true,
                   })
-                  toolDefinitions = []
-                  systemParts = []
-                  lateSystemParts = []
-                  modelSessionMessages = []
-                  preparedMessages = []
-                  promptPlan = undefined
-                  promptDecision = undefined
-                  continue
+                }
+
+                if (shouldInjectCompaction || deferCompaction) {
+                  const catalog = ToolResolver.modelDefinitions(toolAvailability)
+                  const request: SessionCompaction.Request = {
+                    user: R,
+                    modelSelection,
+                    agent,
+                    model,
+                    system: promptPlan.system,
+                    systemCacheBreakpoint: promptPlan.systemCacheBreakpoint,
+                    lateSystem: promptPlan.lateSystem,
+                    messages: promptPlan.messages,
+                    toolDefinitions: catalog,
+                    activeToolIDs: catalog.map((definition) => definition.id),
+                    codexReplay: await SessionCompaction.codexReplayPlan({
+                      messages: msgs,
+                      providerID: model.providerID,
+                      modelID: model.id,
+                      profileID: producingProvider?.profileID,
+                      apiModelID: model.api.id,
+                    }),
+                  }
+                  try {
+                    const compacted = await SessionCompaction.process({
+                      parentID: R.id,
+                      messages: msgs,
+                      sessionID,
+                      abort,
+                      auto:
+                        shouldInjectCompaction || RParts!.findLast((part) => part.type === "compaction")?.auto === true,
+                      request,
+                      assistantMessageID: processor.message.id,
+                    })
+                    if (compacted === "stop") break
+                    emergencyCompactionTriggered = false
+                    continue
+                  } catch (error) {
+                    if (RolloutRecordingError.isInstance(error)) throw error
+                    break
+                  }
                 }
 
                 if (promptDecision.contextExceeded) {
@@ -1375,7 +1487,7 @@ export namespace SessionInvoke {
                     ...envParts.map((text) => ({ text, source: "environment" })),
                     ...advisoryParts.map(({ text, id }) => ({ text, source: id })),
                     ...(cortexExecutionContext ? [{ text: cortexExecutionContext, source: "task" }] : []),
-                    ...(cortexReminder ? [{ text: cortexReminder, source: "task" }] : []),
+                    ...(cortexReminder ? [{ text: cortexReminder.text, source: "task" }] : []),
                     ...(gitHealthBlock ? [{ text: gitHealthBlock, source: "workspace" }] : []),
                   ],
                 })
@@ -1392,6 +1504,7 @@ export namespace SessionInvoke {
                 })
 
                 let streamInput: SessionProcessor.ProcessInput | undefined
+                let compactionRequest: SessionCompaction.Request | undefined
                 function releaseTurnReferences(mutateStreamInput: boolean) {
                   if (mutateStreamInput) {
                     sessionMessages.length = 0
@@ -1425,6 +1538,7 @@ export namespace SessionInvoke {
                       streamInput.system.splice(0)
                       streamInput.lateSystem?.splice(0)
                       streamInput.messages.splice(0)
+                      streamInput.prepared?.system.splice(0)
                       streamInput.toolDefinitions.splice(0)
                       for (const id of Object.keys(streamInput.executionTools)) delete streamInput.executionTools[id]
                       for (const id of Object.keys(streamInput.executorKinds)) delete streamInput.executorKinds[id]
@@ -1526,16 +1640,44 @@ export namespace SessionInvoke {
                   maxOutputTokens: promptDecision.maxOutputTokens,
                   memoryTurn,
                   lane: session.parentID ? "background" : "interactive",
+                  onModelStreamSettled: (error) => {
+                    if (!SessionCompaction.isContextExceeded(error)) compactionRequest = undefined
+                  },
                 }
                 try {
+                  if (promptPruning) {
+                    processor.message.metadata = { ...processor.message.metadata, promptPruning }
+                  }
                   if (contextMessage) {
+                    const contextRoot = R
+                    const recordsTime = observation?.metadata.sources.some(
+                      (source) => source.id === "time" && source.kind === "event",
+                    )
                     await Storage.transaction(async () => {
                       await Session.updateMessage(contextMessage.info)
                       for (const part of contextMessage.parts) await Session.updatePart(part)
+                      if (recordsTime)
+                        await Session.mergeMessageMetadata({
+                          sessionID,
+                          messageID: contextRoot.id,
+                          metadata: { runtimeContextTimeRecorded: true },
+                        })
                     })
+                    if (recordsTime)
+                      R = { ...contextRoot, metadata: { ...contextRoot.metadata, runtimeContextTimeRecorded: true } }
                   }
                   const currentStreamInput = streamInput
-                  const process = () => Promise.race([processor.process(currentStreamInput), deadlinePromise])
+                  const process = () =>
+                    Promise.race([
+                      (async () => {
+                        const preparedRequest = await AgentTurn.prepare(currentStreamInput)
+                        combinedAbort.throwIfAborted()
+                        compactionRequest = SessionCompaction.captureRequest(preparedRequest)
+                        streamInput = { ...currentStreamInput, ...preparedRequest }
+                        return processor.process(streamInput)
+                      })(),
+                      deadlinePromise,
+                    ])
                   result = turnSpan
                     ? await ObservabilityContext.withContextAsync(
                         {
@@ -1585,6 +1727,8 @@ export namespace SessionInvoke {
                   turnDeadline.abort()
                   processTimer.stop()
                   releaseTurnReferences(!turnTimedOut)
+                  if (!processor.message.error || !SessionCompaction.isContextExceeded(processor.message.error))
+                    compactionRequest = undefined
                   if (!turnSpanEnded) {
                     ObservabilitySpans.end(turnSpan, {
                       attributes: {
@@ -1635,20 +1779,16 @@ export namespace SessionInvoke {
                 if (postRequestedStop) break
 
                 if (result === "stop") {
-                  // If the failure was caused by exceeding context limits, inject a
-                  // compaction signal and re-enter the loop. The next iteration will
-                  // detect the signal, run compaction (which now has its own input
-                  // trimming and mechanical fallback), and then retry the user's request.
+                  // Summarize the captured request before terminal-error admission
+                  // can prevent the next iteration from observing compaction.
                   if (
+                    compactionRequest &&
                     !emergencyCompactionTriggered &&
                     processor.message.error &&
                     SessionCompaction.isContextExceeded(processor.message.error)
                   ) {
                     log.warn("context exceeded, injecting emergency compaction", { sessionID })
                     emergencyCompactionTriggered = true
-                    // Attach the compaction part to R so the next iteration detects it
-                    // via lastUserParts (same path as the prompt-budget trigger above)
-                    // and anchors compaction on the task root.
                     await Session.updatePart({
                       id: Identifier.ascending("part"),
                       messageID: R.id,
@@ -1656,6 +1796,16 @@ export namespace SessionInvoke {
                       type: "compaction" as const,
                       auto: true,
                     })
+                    const compacted = await SessionCompaction.process({
+                      parentID: R.id,
+                      messages: msgs,
+                      sessionID,
+                      abort,
+                      auto: true,
+                      request: compactionRequest,
+                    })
+                    compactionRequest = undefined
+                    if (compacted === "stop") break
                     continue
                   }
                   break
@@ -1663,6 +1813,7 @@ export namespace SessionInvoke {
                 continue
               }
 
+              await SessionManager.finishRootSteering(lease)
               if (processedRootID) {
                 if (segment) {
                   const terminal = SessionProgress.findTerminalReply(
@@ -2243,19 +2394,25 @@ export namespace SessionInvoke {
     return parts.join("\n")
   }
 
-  async function buildCortexReminder(sessionID: string): Promise<string | undefined> {
+  async function buildCortexReminder(
+    sessionID: string,
+  ): Promise<{ text: string; sources: RuntimeAdvisory.Source[] } | undefined> {
     const running = await SessionCortexRuntime.runningTaskRows(sessionID)
     if (running.length === 0) return undefined
 
-    const taskList = running
-      .map((t) => {
-        const elapsed = Math.floor((Date.now() - t.startedAt) / 1000)
-        const lastTool = t.lastTool ? ` | last: ${t.lastTool}${t.lastToolStatus ? ` (${t.lastToolStatus})` : ""}` : ""
-        return `- \`${t.id}\` [${elapsed}s] — @${t.agent} — ${t.description} — ${t.health}${lastTool}`
-      })
-      .join("\n")
-
-    return `<cortex-reminder>\n${CORTEX_REMINDER.replace("{{count}}", String(running.length)).replace("{{task_list}}", taskList)}\n</cortex-reminder>`
+    const sources = running
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((task) =>
+        RuntimeAdvisory.present(
+          `cortex:${task.id}`,
+          `<cortex-reminder>\nTask ${task.id} — @${task.agent} — ${task.description}\n${task.health === "stale" ? "No recent progress has been observed. Inspect progress if needed; this does not establish failure." : "Running. Continue independent work without duplicating this task; completion is delivered separately."}\n</cortex-reminder>`,
+        ),
+      )
+    const taskList = sources.map((source) => (source.state === "present" ? source.text : "")).join("\n")
+    return {
+      sources,
+      text: CORTEX_REMINDER.replace("{{count}}", String(running.length)).replace("{{task_list}}", taskList),
+    }
   }
 
   interface ExternalModelInfo {
@@ -2634,7 +2791,7 @@ export namespace SessionInvoke {
    * evidence that the turn was interrupted.
    *
    * Enumerate atomically recorded recovery candidates. Historical Sessions
-   * enter this path on access through their versioned metadata migration.
+   * enter this path when selected through their versioned Session migration.
    */
   export async function reconcilePausedSessions(scopeID?: string): Promise<void> {
     await reconcileInterruptedCortexDelegations(scopeID)
@@ -2644,11 +2801,12 @@ export namespace SessionInvoke {
 
   export async function reconcilePausedSession(sessionID: string): Promise<void> {
     using control = await Lock.tryAcquireWrite(`session-control:${sessionID}`)
-    if (!control || SessionManager.isRunning(sessionID)) return
+    if (!control || SessionManager.isRunning(sessionID) || (await SessionTransferGate.isFrozen(sessionID))) return
     try {
       const session = await SessionManager.getSession(sessionID)
       if (!session) return
       const owner = { scopeID: session.scope.id, sessionID }
+      await prepareSessionMigrations(owner)
       const revision = await SessionPauseRecovery.request(owner)
       if (!revision) return
       if (await SessionLifecycle.isUnfinished(session)) {
@@ -2757,6 +2915,10 @@ export namespace SessionInvoke {
       }
     }
     if (calibrationIdx < 0 || !calibrationTokens) return undefined
+
+    const anchor = msgs[calibrationIdx].info
+    const pruning = SessionCompaction.pruningRevision(msgs.slice(0, calibrationIdx))
+    if (pruning !== anchor.metadata?.promptPruning) return undefined
 
     const actualInput = ModelLimit.actualInput(calibrationTokens)
     const outputTokens = calibrationTokens.output

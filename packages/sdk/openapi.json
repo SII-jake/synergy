@@ -6,6 +6,93 @@
     "version": "1.0.0"
   },
   "paths": {
+    "/host-connection/peers": {
+      "get": {
+        "operationId": "hostConnection.peers",
+        "summary": "List paired remote Hosts",
+        "responses": {
+          "200": {
+            "description": "Paired devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "version": {
+                        "type": "string"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "components": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/RuntimeComponentInfo"
+                        }
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "publicKey": {
+                        "type": "string",
+                        "minLength": 40,
+                        "maxLength": 200
+                      },
+                      "url": {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      "pairedAt": {
+                        "type": "number"
+                      },
+                      "connectionPath": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "platform",
+                      "components",
+                      "name",
+                      "publicKey",
+                      "pairedAt",
+                      "connectionPath"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.hostConnection.peers({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/global/capabilities": {
       "get": {
         "operationId": "global.capabilities",
@@ -8974,6 +9061,9 @@
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
           },
+          "500": {
+            "description": "Execution computation failed"
+          },
           "503": {
             "description": "Runtime shutting down",
             "content": {
@@ -9064,6 +9154,9 @@
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
           },
+          "500": {
+            "description": "Execution computation failed"
+          },
           "503": {
             "description": "Runtime shutting down",
             "content": {
@@ -9145,6 +9238,9 @@
           },
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
+          },
+          "500": {
+            "description": "Execution computation failed"
           },
           "503": {
             "description": "Runtime shutting down",
@@ -9278,6 +9374,9 @@
           },
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
+          },
+          "500": {
+            "description": "Execution computation failed"
           },
           "503": {
             "description": "Runtime shutting down",
@@ -9511,6 +9610,9 @@
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
           },
+          "500": {
+            "description": "Execution computation failed"
+          },
           "503": {
             "description": "Runtime shutting down",
             "content": {
@@ -9592,6 +9694,9 @@
           },
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
+          },
+          "500": {
+            "description": "Execution computation failed"
           },
           "503": {
             "description": "Runtime shutting down",
@@ -9713,6 +9818,9 @@
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
           },
+          "500": {
+            "description": "Execution computation failed"
+          },
           "503": {
             "description": "Runtime shutting down",
             "content": {
@@ -9830,6 +9938,9 @@
           },
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
+          },
+          "500": {
+            "description": "Execution computation failed"
           },
           "503": {
             "description": "Runtime shutting down",
@@ -9965,6 +10076,9 @@
           },
           "404": {
             "description": "Execution evidence was not found in the selected Scope and session"
+          },
+          "500": {
+            "description": "Execution computation failed"
           },
           "503": {
             "description": "Runtime shutting down",
@@ -17413,6 +17527,1421 @@
           {
             "lang": "js",
             "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.session.import({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/host": {
+      "get": {
+        "operationId": "sessionTransfer.host",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Session transfer host",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTransferHost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.host({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}/cancellations": {
+      "get": {
+        "operationId": "sessionTransfer.cancellations",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer cancellations",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionTransferCancellation"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.cancellations({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}/cancellations/{migrationID}/complete": {
+      "post": {
+        "operationId": "sessionTransfer.completeCancellation",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "migrationID",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer completeCancellation",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.completeCancellation({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/stage": {
+      "post": {
+        "operationId": "sessionTransfer.stage",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Session transfer stage",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTransferReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "contentEncoding": "binary"
+                  }
+                },
+                "required": ["file"]
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.stage({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/activate": {
+      "post": {
+        "operationId": "sessionTransfer.activate",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Session transfer activate",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTransferReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionTransferActivation"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.activate({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/destination/{migrationID}": {
+      "get": {
+        "operationId": "sessionTransfer.destination",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "migrationID",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer destination",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTransferReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.destination({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/destination/{migrationID}/discard": {
+      "post": {
+        "operationId": "sessionTransfer.discard",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "migrationID",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer discard",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionTransferCancellation"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.discard({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}": {
+      "get": {
+        "operationId": "sessionTransfer.status",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer status",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionTransferState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.status({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}/prepare": {
+      "post": {
+        "operationId": "sessionTransfer.prepare",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer prepare",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTransferState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionTransferPrepare"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.prepare({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}/archive": {
+      "get": {
+        "operationId": "sessionTransfer.archive",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Download frozen Session transfer",
+        "responses": {
+          "200": {
+            "description": "Validated Session transfer ZIP",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.archive({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}/commit": {
+      "post": {
+        "operationId": "sessionTransfer.commit",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer commit",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTransferActivation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionTransferReceipt"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.commit({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}/complete": {
+      "post": {
+        "operationId": "sessionTransfer.complete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer complete",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionTransferState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionTransferReceipt"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.complete({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session-transfer/{sessionID}/cancel": {
+      "post": {
+        "operationId": "sessionTransfer.cancel",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Session transfer cancel",
+        "responses": {
+          "200": {
+            "description": "Session transfer result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionTransferCancellation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "data": {}
+                  },
+                  "required": ["name", "data"]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable or runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServiceUnavailableError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StorageServiceError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.sessionTransfer.cancel({\n  ...\n})"
           }
         ]
       }
@@ -25095,7 +26624,7 @@
           }
         ],
         "summary": "Complete BlueprintLoop",
-        "description": "Mark a BlueprintLoop as completed.",
+        "description": "Return an already accepted BlueprintLoop. An unfinished loop requires its recorded reviewer to call blueprint_loop_approve.",
         "responses": {
           "200": {
             "description": "Completed BlueprintLoop",
@@ -25695,7 +27224,7 @@
           }
         ],
         "summary": "Cancel Light Loop",
-        "description": "Stop active session work and completion review, then clear the Light Loop workflow.",
+        "description": "Stop active session work, then clear the Light Loop workflow.",
         "responses": {
           "200": {
             "description": "Updated session",
@@ -25775,7 +27304,7 @@
           }
         ],
         "summary": "Get Light Loop terminal status",
-        "description": "Read the authoritative terminal status of the most recent Light Loop on a session. Terminal Light Loops clear the interactive workflow, so the durable terminal record is the only way to distinguish approval, exhaustion, timeout, cancellation, and failure.",
+        "description": "Read the authoritative terminal status of the most recent Light Loop on a session. Terminal Light Loops clear the interactive workflow, so the durable terminal record is the only way to distinguish completion, timeout, cancellation, and failure.",
         "responses": {
           "200": {
             "description": "Light Loop terminal record",
@@ -28967,6 +30496,415 @@
         ]
       }
     },
+    "/{directory}/browser/preview": {
+      "post": {
+        "operationId": "browser.preview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "default": "scope",
+              "type": "string",
+              "const": "scope"
+            }
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "directory",
+            "required": true
+          }
+        ],
+        "summary": "Preview an anonymous public webpage",
+        "description": "Read public metadata or a fixed-commit GitHub source excerpt without using a website identity or creating a Browser page.",
+        "responses": {
+          "200": {
+            "description": "Public metadata or a typed unavailable reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserPreviewResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid preview request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["code", "message"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Preview request is too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["code", "message"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  }
+                },
+                "required": ["url"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.browser.preview({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/{directory}/browser/data-context": {
+      "post": {
+        "operationId": "browser.dataContext",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "default": "session",
+              "type": "string",
+              "enum": ["session", "scope"]
+            }
+          },
+          {
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          {
+            "in": "query",
+            "name": "presentation",
+            "schema": {
+              "default": "auto",
+              "type": "string",
+              "enum": ["auto", "native"]
+            }
+          },
+          {
+            "in": "query",
+            "name": "protocolVersion",
+            "schema": {
+              "default": 7,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sinceSeq",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "epoch",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20000
+            }
+          },
+          {
+            "in": "query",
+            "name": "nativeTicket",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "directory",
+            "required": true
+          }
+        ],
+        "summary": "Prepare browser profile data access",
+        "responses": {
+          "200": {
+            "description": "Profile data context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserDataContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Browser data access rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserAPIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserDataContextInput"
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.browser.dataContext({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/{directory}/browser/data-context/{contextId}": {
+      "delete": {
+        "operationId": "browser.releaseDataContext",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "type": "string",
+              "maxLength": 20000
+            }
+          },
+          {
+            "in": "query",
+            "name": "scopeID",
+            "schema": {
+              "type": "string",
+              "maxLength": 1000
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "schema": {
+              "default": "session",
+              "type": "string",
+              "enum": ["session", "scope"]
+            }
+          },
+          {
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          {
+            "in": "query",
+            "name": "presentation",
+            "schema": {
+              "default": "auto",
+              "type": "string",
+              "enum": ["auto", "native"]
+            }
+          },
+          {
+            "in": "query",
+            "name": "protocolVersion",
+            "schema": {
+              "default": 7,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sinceSeq",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "in": "query",
+            "name": "epoch",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20000
+            }
+          },
+          {
+            "in": "query",
+            "name": "nativeTicket",
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "in": "path",
+            "name": "directory",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "contextId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "summary": "Release browser profile data access",
+        "responses": {
+          "200": {
+            "description": "Data context released",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Browser data access rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserAPIError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Runtime shutting down",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeShuttingDownError"
+                }
+              }
+            }
+          }
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createSynergyClient } from \"@ericsanchezok/synergy-sdk\"\n\nconst client = createSynergyClient()\nawait client.browser.releaseDataContext({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/{directory}/browser/pages": {
       "post": {
         "operationId": "browser.openPage",
@@ -29018,7 +30956,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -29158,7 +31096,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -29277,7 +31215,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -29407,7 +31345,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -29555,7 +31493,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -29706,7 +31644,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -29857,7 +31795,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -30024,7 +31962,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -30156,7 +32094,7 @@
             "in": "query",
             "name": "protocolVersion",
             "schema": {
-              "default": 5,
+              "default": 7,
               "type": "number"
             }
           },
@@ -48036,6 +49974,18 @@
                 },
                 "decodedBodySize": {
                   "type": "number"
+                },
+                "requestStart": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "responseStart": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "responseEnd": {
+                  "type": "number",
+                  "minimum": 0
                 }
               },
               "required": ["name", "startTime", "duration"]
@@ -50555,6 +52505,41 @@
           }
         ]
       },
+      "SessionTransferState": {
+        "type": "object",
+        "properties": {
+          "migrationID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "sourceID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "targetID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "phase": {
+            "type": "string",
+            "enum": ["preparing", "prepared", "committed", "completed", "cancelled"]
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": ["migrationID", "sessionID", "sourceID", "targetID", "phase"]
+      },
       "SessionWorkspace": {
         "type": "object",
         "properties": {
@@ -50604,16 +52589,6 @@
               "instructions": {
                 "type": "string"
               },
-              "status": {
-                "type": "string",
-                "enum": ["running", "reviewing", "completed", "failed", "cancelled", "timed_out", "iteration_exhausted"]
-              },
-              "executionAgent": {
-                "type": "string"
-              },
-              "reviewAgent": {
-                "type": "string"
-              },
               "pluginOwner": {
                 "type": "object",
                 "properties": {
@@ -50632,105 +52607,9 @@
                 },
                 "required": ["pluginId", "pluginGeneration", "scopeId"]
               },
-              "budget": {
-                "type": "object",
-                "properties": {
-                  "maxRuntimeMs": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "maxIterations": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": ["maxRuntimeMs", "maxIterations"]
-              },
               "deadlineAt": {
                 "type": "number",
                 "exclusiveMinimum": 0
-              },
-              "terminalError": {
-                "type": "string"
-              },
-              "terminalHookDeliveredAt": {
-                "type": "number"
-              },
-              "terminalHookError": {
-                "type": "string"
-              },
-              "reviewTools": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "type": "boolean"
-                }
-              },
-              "stopRequest": {
-                "type": "object",
-                "properties": {
-                  "summary": {
-                    "type": "string"
-                  },
-                  "completed": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "evidence": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "remaining": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  },
-                  "requestedAt": {
-                    "type": "number"
-                  },
-                  "requesterSessionID": {
-                    "type": "string"
-                  },
-                  "requesterMessageID": {
-                    "type": "string"
-                  },
-                  "reviewTaskID": {
-                    "type": "string"
-                  },
-                  "reviewSessionID": {
-                    "type": "string"
-                  },
-                  "reviewToolRecoveryAttempts": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": ["summary", "requestedAt", "requesterSessionID", "requesterMessageID"]
-              },
-              "review": {
-                "type": "object",
-                "properties": {
-                  "attempts": {
-                    "type": "number"
-                  },
-                  "lastReason": {
-                    "type": "string"
-                  },
-                  "lastReviewedAt": {
-                    "type": "number"
-                  }
-                },
-                "required": ["attempts"]
               }
             },
             "required": ["kind", "instructions"]
@@ -51056,6 +52935,9 @@
           },
           "working": {
             "$ref": "#/components/schemas/SessionWorkingInfo"
+          },
+          "transfer": {
+            "$ref": "#/components/schemas/SessionTransferState"
           },
           "workspace": {
             "anyOf": [
@@ -52476,7 +54358,7 @@
             ]
           },
           "default_agent": {
-            "description": "Default agent to use when none is specified. Must be a visible primary agent. Falls back to the general-purpose primary, then another visible primary if unavailable.",
+            "description": "Default agent to use when none is specified. Must be a visible primary agent. Falls back to Pico, then another visible primary if unavailable.",
             "type": "string"
           },
           "role_variant": {
@@ -57661,8 +59543,13 @@
               ]
             }
           },
+          "fileToolGroup": {
+            "description": "File read/write interface for all local Agents in this Scope: replace (text replacement), hashline (line-anchored editing), or patch (patch editing, default). Does not change permissions.",
+            "type": "string",
+            "enum": ["replace", "hashline", "patch"]
+          },
           "default_agent": {
-            "description": "Default agent to use when none is specified. Must be a visible primary agent. Falls back to the general-purpose primary, then another visible primary if unavailable.",
+            "description": "Default agent to use when none is specified. Must be a visible primary agent. Falls back to Pico, then another visible primary if unavailable.",
             "type": "string"
           },
           "username": {
@@ -70783,6 +72670,145 @@
         },
         "required": ["rootSessionID", "sessions", "sessionCount", "messageCount", "warnings"]
       },
+      "SessionTransferHost": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "version": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuntimeComponentInfo"
+            }
+          }
+        },
+        "required": ["id", "version", "platform", "components"]
+      },
+      "SessionTransferCancellation": {
+        "type": "object",
+        "properties": {
+          "migrationID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "sourceID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "targetID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": ["migrationID", "sessionID", "sourceID", "targetID", "secret"],
+        "additionalProperties": false
+      },
+      "SessionTransferReceipt": {
+        "type": "object",
+        "properties": {
+          "migrationID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "sourceID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "targetID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "phase": {
+            "type": "string",
+            "enum": ["prepared", "activated"]
+          }
+        },
+        "required": ["migrationID", "sessionID", "sourceID", "targetID", "digest", "phase"],
+        "additionalProperties": false
+      },
+      "SessionTransferActivation": {
+        "type": "object",
+        "properties": {
+          "migrationID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sessionID": {
+            "type": "string"
+          },
+          "sourceID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "targetID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "phase": {
+            "type": "string",
+            "const": "prepared"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": ["migrationID", "sessionID", "sourceID", "targetID", "digest", "phase", "secret"],
+        "additionalProperties": false
+      },
+      "SessionTransferPrepare": {
+        "type": "object",
+        "properties": {
+          "migrationID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "targetID": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": ["migrationID", "targetID"],
+        "additionalProperties": false
+      },
       "CortexConcurrencyStatus": {
         "type": "object",
         "properties": {
@@ -73620,24 +75646,6 @@
               "summary": {
                 "type": "string"
               },
-              "completed": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "evidence": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "remaining": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
               "requestedAt": {
                 "type": "number"
               },
@@ -75609,6 +77617,142 @@
         },
         "required": ["id", "url", "mime", "size"]
       },
+      "BrowserPreviewResult": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "code": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              },
+              "startLine": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["text"],
+            "additionalProperties": false
+          },
+          "meta": {
+            "type": "string"
+          },
+          "unavailable": {
+            "type": "string",
+            "enum": [
+              "invalid_url",
+              "blocked_address",
+              "dns_failed",
+              "network_error",
+              "timeout",
+              "cancelled",
+              "redirect_loop",
+              "redirect_limit",
+              "target_changed",
+              "authentication_required",
+              "bot_challenge",
+              "http_error",
+              "non_text",
+              "unsupported_encoding",
+              "too_large",
+              "empty_metadata",
+              "invalid_range"
+            ]
+          }
+        },
+        "required": ["title", "source"],
+        "additionalProperties": false
+      },
+      "BrowserProfile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[a-zA-Z0-9._-]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["persistent", "temporary"]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "origins": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "access": {
+                  "type": "string",
+                  "enum": ["inherit", "allow", "ask", "deny"]
+                },
+                "downloads": {
+                  "type": "string",
+                  "enum": ["inherit", "allow", "ask", "deny"]
+                },
+                "uploads": {
+                  "type": "string",
+                  "enum": ["inherit", "allow", "ask", "deny"]
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "name", "kind", "enabled", "revision", "createdAt", "origins"],
+        "additionalProperties": false
+      },
+      "BrowserDataContext": {
+        "type": "object",
+        "properties": {
+          "contextId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/BrowserProfile"
+          }
+        },
+        "required": ["contextId", "profile"],
+        "additionalProperties": false
+      },
       "BrowserAPIError": {
         "type": "object",
         "properties": {
@@ -75800,6 +77944,18 @@
         "required": ["type", "code", "message", "retryable"],
         "additionalProperties": false
       },
+      "BrowserDataContextInput": {
+        "type": "object",
+        "properties": {
+          "profileId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[a-zA-Z0-9._-]+$"
+          }
+        },
+        "additionalProperties": false
+      },
       "BrowserAPISessionPage": {
         "type": "object",
         "properties": {
@@ -75844,6 +78000,11 @@
             "maxLength": 200,
             "pattern": "^[a-zA-Z0-9._-]+$"
           },
+          "createdBySessionID": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
           "status": {
             "type": "string",
             "enum": ["active", "suspended", "failed"]
@@ -75875,65 +78036,6 @@
           }
         },
         "required": ["requestId"],
-        "additionalProperties": false
-      },
-      "BrowserProfile": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "pattern": "^[a-zA-Z0-9._-]+$"
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 80
-          },
-          "kind": {
-            "type": "string",
-            "enum": ["persistent", "temporary"]
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "createdAt": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "origins": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "access": {
-                  "type": "string",
-                  "enum": ["inherit", "allow", "ask", "deny"]
-                },
-                "downloads": {
-                  "type": "string",
-                  "enum": ["inherit", "allow", "ask", "deny"]
-                },
-                "uploads": {
-                  "type": "string",
-                  "enum": ["inherit", "allow", "ask", "deny"]
-                }
-              },
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": ["id", "name", "kind", "enabled", "revision", "createdAt", "origins"],
         "additionalProperties": false
       },
       "BrowserProfileList": {
@@ -76088,7 +78190,7 @@
         "properties": {
           "protocolVersion": {
             "type": "number",
-            "const": 5
+            "const": 7
           },
           "annotation": {
             "type": "object",
@@ -76148,7 +78250,7 @@
         "properties": {
           "protocolVersion": {
             "type": "number",
-            "const": 5
+            "const": 7
           },
           "pageId": {
             "type": "string",
@@ -76187,7 +78289,7 @@
         "properties": {
           "protocolVersion": {
             "type": "number",
-            "const": 5
+            "const": 7
           },
           "pageId": {
             "type": "string",
@@ -76209,7 +78311,7 @@
         "properties": {
           "protocolVersion": {
             "type": "number",
-            "const": 5
+            "const": 7
           },
           "pageId": {
             "type": "string",
@@ -76245,7 +78347,7 @@
           },
           "protocolVersion": {
             "type": "number",
-            "const": 5
+            "const": 7
           },
           "ownerKey": {
             "type": "string",
@@ -76256,6 +78358,56 @@
             "type": "string",
             "enum": ["empty", "suspended", "active", "failed"]
           },
+          "agentActivities": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionID": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20000
+                },
+                "operationID": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20000
+                },
+                "pageId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^[a-zA-Z0-9._-]+$"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 20000
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": ["reading", "acting", "idle"]
+                },
+                "tool": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 100000
+                },
+                "completed": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["sessionID", "operationID", "pageId", "url", "kind", "tool", "label"],
+              "additionalProperties": false
+            }
+          },
           "presentation": {
             "anyOf": [
               {
@@ -76263,7 +78415,7 @@
                 "properties": {
                   "protocolVersion": {
                     "type": "number",
-                    "const": 5
+                    "const": 7
                   },
                   "kind": {
                     "type": "string",
@@ -76349,13 +78501,17 @@
           },
           "protocolVersion": {
             "type": "number",
-            "const": 5
+            "const": 7
           },
           "result": {
             "anyOf": [
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "void"
@@ -76367,6 +78523,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "page"
@@ -76414,6 +78574,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "navigation"
@@ -76479,6 +78643,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "snapshot"
@@ -76540,6 +78708,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "action"
@@ -76616,6 +78788,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "wait"
@@ -76677,6 +78853,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "evaluation"
@@ -76695,6 +78875,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "screenshot"
@@ -76727,6 +78911,10 @@
               {
                 "type": "object",
                 "properties": {
+                  "userChanges": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
                   "type": {
                     "type": "string",
                     "const": "data"
@@ -76759,7 +78947,7 @@
           },
           "protocolVersion": {
             "type": "number",
-            "const": 5
+            "const": 7
           },
           "command": {
             "anyOf": [

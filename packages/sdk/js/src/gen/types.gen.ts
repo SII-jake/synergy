@@ -2619,6 +2619,9 @@ export type PerfBrowserMetricBatch = {
     transferSize?: number
     encodedBodySize?: number
     decodedBodySize?: number
+    requestStart?: number
+    responseStart?: number
+    responseEnd?: number
   }>
   longTasks?: Array<{
     startTime: number
@@ -3559,6 +3562,16 @@ export type SessionWorkingInfo =
       since: number
     }
 
+export type SessionTransferState = {
+  migrationID: string
+  sessionID: string
+  sourceID: string
+  targetID: string
+  phase: "preparing" | "prepared" | "committed" | "completed" | "cancelled"
+  digest?: string
+  error?: string
+}
+
 export type SessionWorkspace = {
   id?: string
   generation?: number
@@ -3575,43 +3588,13 @@ export type SessionWorkflowInfo =
   | {
       kind: "lightloop"
       instructions: string
-      status?: "running" | "reviewing" | "completed" | "failed" | "cancelled" | "timed_out" | "iteration_exhausted"
-      executionAgent?: string
-      reviewAgent?: string
       pluginOwner?: {
         pluginId: string
         pluginGeneration: string
         scopeId: string
         correlationId?: string
       }
-      budget?: {
-        maxRuntimeMs: number
-        maxIterations: number
-      }
       deadlineAt?: number
-      terminalError?: string
-      terminalHookDeliveredAt?: number
-      terminalHookError?: string
-      reviewTools?: {
-        [key: string]: boolean
-      }
-      stopRequest?: {
-        summary: string
-        completed?: Array<string>
-        evidence?: Array<string>
-        remaining?: Array<string>
-        requestedAt: number
-        requesterSessionID: string
-        requesterMessageID: string
-        reviewTaskID?: string
-        reviewSessionID?: string
-        reviewToolRecoveryAttempts?: number
-      }
-      review?: {
-        attempts: number
-        lastReason?: string
-        lastReviewedAt?: number
-      }
     }
   | {
       kind: "boss"
@@ -3722,6 +3705,7 @@ export type Session = {
   rollbackAck?: SessionRollbackAck
   cortex?: SessionCortexDelegation
   working?: SessionWorkingInfo
+  transfer?: SessionTransferState
   workspace: SessionWorkspace | null
   workspaceID?: string | null
   environmentID?: string | null
@@ -4114,7 +4098,7 @@ export type ScopeUiPreferences = {
    */
   model?: string | null
   /**
-   * Default agent to use when none is specified. Must be a visible primary agent. Falls back to the general-purpose primary, then another visible primary if unavailable.
+   * Default agent to use when none is specified. Must be a visible primary agent. Falls back to Pico, then another visible primary if unavailable.
    */
   default_agent?: string
   /**
@@ -6907,7 +6891,11 @@ export type Config = {
     [key: string]: string | null
   }
   /**
-   * Default agent to use when none is specified. Must be a visible primary agent. Falls back to the general-purpose primary, then another visible primary if unavailable.
+   * File read/write interface for all local Agents in this Scope: replace (text replacement), hashline (line-anchored editing), or patch (patch editing, default). Does not change permissions.
+   */
+  fileToolGroup?: "replace" | "hashline" | "patch"
+  /**
+   * Default agent to use when none is specified. Must be a visible primary agent. Falls back to Pico, then another visible primary if unavailable.
    */
   default_agent?: string
   /**
@@ -11100,6 +11088,45 @@ export type SessionImportResult = {
   warnings: Array<string>
 }
 
+export type SessionTransferHost = {
+  id: string
+  version: string
+  platform: string
+  components: Array<RuntimeComponentInfo>
+}
+
+export type SessionTransferCancellation = {
+  migrationID: string
+  sessionID: string
+  sourceID: string
+  targetID: string
+  secret: string
+}
+
+export type SessionTransferReceipt = {
+  migrationID: string
+  sessionID: string
+  sourceID: string
+  targetID: string
+  digest: string
+  phase: "prepared" | "activated"
+}
+
+export type SessionTransferActivation = {
+  migrationID: string
+  sessionID: string
+  sourceID: string
+  targetID: string
+  digest: string
+  phase: "prepared"
+  secret: string
+}
+
+export type SessionTransferPrepare = {
+  migrationID: string
+  targetID: string
+}
+
 export type CortexConcurrencyStatus = {
   /**
    * User-configured global limit, or null when unset
@@ -12011,9 +12038,6 @@ export type BlueprintLoopInfo = {
   auditTaskID?: string
   stopRequest?: {
     summary: string
-    completed?: Array<string>
-    evidence?: Array<string>
-    remaining?: Array<string>
     requestedAt: number
     requesterSessionID: string
     requesterMessageID: string
@@ -12684,6 +12708,58 @@ export type AssetInfo = {
   size: number
 }
 
+export type BrowserPreviewResult = {
+  title: string
+  source: string
+  path?: string
+  description?: string
+  code?: {
+    text: string
+    language?: string
+    startLine?: number
+  }
+  meta?: string
+  unavailable?:
+    | "invalid_url"
+    | "blocked_address"
+    | "dns_failed"
+    | "network_error"
+    | "timeout"
+    | "cancelled"
+    | "redirect_loop"
+    | "redirect_limit"
+    | "target_changed"
+    | "authentication_required"
+    | "bot_challenge"
+    | "http_error"
+    | "non_text"
+    | "unsupported_encoding"
+    | "too_large"
+    | "empty_metadata"
+    | "invalid_range"
+}
+
+export type BrowserProfile = {
+  id: string
+  name: string
+  kind: "persistent" | "temporary"
+  enabled: boolean
+  revision: number
+  createdAt: number
+  origins: {
+    [key: string]: {
+      access?: "inherit" | "allow" | "ask" | "deny"
+      downloads?: "inherit" | "allow" | "ask" | "deny"
+      uploads?: "inherit" | "allow" | "ask" | "deny"
+    }
+  }
+}
+
+export type BrowserDataContext = {
+  contextId: string
+  profile: BrowserProfile
+}
+
 export type BrowserApiError = {
   type: "error"
   code: string
@@ -12731,6 +12807,10 @@ export type BrowserApiError = {
   locator?: unknown
 }
 
+export type BrowserDataContextInput = {
+  profileId?: string
+}
+
 export type BrowserApiSessionPage = {
   id: string
   url: string
@@ -12739,6 +12819,7 @@ export type BrowserApiSessionPage = {
   lastActiveAt: number | null
   profileId: string
   openerId?: string
+  createdBySessionID?: string
   status: "active" | "suspended" | "failed"
   error?: BrowserApiError
 }
@@ -12747,22 +12828,6 @@ export type BrowserOpenPage = {
   requestId: string
   url?: string
   profileId?: string
-}
-
-export type BrowserProfile = {
-  id: string
-  name: string
-  kind: "persistent" | "temporary"
-  enabled: boolean
-  revision: number
-  createdAt: number
-  origins: {
-    [key: string]: {
-      access?: "inherit" | "allow" | "ask" | "deny"
-      downloads?: "inherit" | "allow" | "ask" | "deny"
-      uploads?: "inherit" | "allow" | "ask" | "deny"
-    }
-  }
 }
 
 export type BrowserProfileList = {
@@ -12805,7 +12870,7 @@ export type BrowserManageProfile =
     }
 
 export type BrowserAnnotationResponse = {
-  protocolVersion: 5
+  protocolVersion: 7
   annotation: {
     id: string
     pageURL: string
@@ -12821,7 +12886,7 @@ export type BrowserAnnotationResponse = {
 }
 
 export type BrowserAnnotationRequest = {
-  protocolVersion: 5
+  protocolVersion: 7
   pageId: string
   x: number
   y: number
@@ -12832,14 +12897,14 @@ export type BrowserAnnotationRequest = {
 }
 
 export type BrowserDiagnosticsResponse = {
-  protocolVersion: 5
+  protocolVersion: 7
   pageId: string
   action: string
   data: unknown
 }
 
 export type BrowserDiagnosticsRequest = {
-  protocolVersion: 5
+  protocolVersion: 7
   pageId: string
   commandId: string
   action: "console" | "network" | "elements" | "assets" | "downloads" | "clear"
@@ -12848,11 +12913,22 @@ export type BrowserDiagnosticsRequest = {
 
 export type BrowserApiSessionState = {
   type: "session.state"
-  protocolVersion: 5
+  protocolVersion: 7
   ownerKey: string
   status: "empty" | "suspended" | "active" | "failed"
+  agentActivities?: Array<{
+    sessionID: string
+    operationID: string
+    pageId: string
+    url: string
+    title?: string
+    kind: "reading" | "acting" | "idle"
+    tool: string
+    label: string
+    completed?: boolean
+  }>
   presentation: {
-    protocolVersion: 5
+    protocolVersion: 7
     kind: "native"
     capabilities: {
       native: boolean
@@ -12877,12 +12953,14 @@ export type BrowserApiSessionState = {
 
 export type BrowserControlResponse = {
   type: "control.result"
-  protocolVersion: 5
+  protocolVersion: 7
   result:
     | {
+        userChanges?: string
         type: "void"
       }
     | {
+        userChanges?: string
         type: "page"
         page: {
           id: string
@@ -12893,6 +12971,7 @@ export type BrowserControlResponse = {
         }
       }
     | {
+        userChanges?: string
         type: "navigation"
         page: {
           id: string
@@ -12908,6 +12987,7 @@ export type BrowserControlResponse = {
         inflightRequests?: number
       }
     | {
+        userChanges?: string
         type: "snapshot"
         pageId: string
         snapshotId: string
@@ -12922,6 +13002,7 @@ export type BrowserControlResponse = {
         truncated: boolean
       }
     | {
+        userChanges?: string
         type: "action"
         pageId: string
         action: string
@@ -12939,6 +13020,7 @@ export type BrowserControlResponse = {
         inflightRequests?: number
       }
     | {
+        userChanges?: string
         type: "wait"
         pageId: string
         matched: boolean
@@ -12952,11 +13034,13 @@ export type BrowserControlResponse = {
         }
       }
     | {
+        userChanges?: string
         type: "evaluation"
         pageId: string
         value: unknown
       }
     | {
+        userChanges?: string
         type: "screenshot"
         pageId: string
         dataUrl: string
@@ -12964,6 +13048,7 @@ export type BrowserControlResponse = {
         height: number
       }
     | {
+        userChanges?: string
         type: "data"
         pageId: string
         data: unknown
@@ -12972,7 +13057,7 @@ export type BrowserControlResponse = {
 
 export type BrowserControlRequest = {
   pageId: string
-  protocolVersion: 5
+  protocolVersion: 7
   command:
     | {
         type: "navigate"
@@ -15072,6 +15157,41 @@ export type Event =
   | EventExecutionUpdated
 
 export type RenderTarget2 = string
+
+export type HostConnectionPeersData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/host-connection/peers"
+}
+
+export type HostConnectionPeersErrors = {
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type HostConnectionPeersError = HostConnectionPeersErrors[keyof HostConnectionPeersErrors]
+
+export type HostConnectionPeersResponses = {
+  /**
+   * Paired devices
+   */
+  200: Array<{
+    id: string
+    version: string
+    platform: string
+    components: Array<RuntimeComponentInfo>
+    name: string
+    publicKey: string
+    url?: string
+    pairedAt: number
+    connectionPath: string
+  }>
+}
+
+export type HostConnectionPeersResponse = HostConnectionPeersResponses[keyof HostConnectionPeersResponses]
 
 export type GlobalCapabilitiesData = {
   body?: never
@@ -19463,6 +19583,10 @@ export type SessionExecutionSummaryErrors = {
    */
   404: unknown
   /**
+   * Execution computation failed
+   */
+  500: unknown
+  /**
    * Runtime shutting down
    */
   503: RuntimeShuttingDownError
@@ -19503,6 +19627,10 @@ export type SessionExecutionContextHistoryErrors = {
    * Execution evidence was not found in the selected Scope and session
    */
   404: unknown
+  /**
+   * Execution computation failed
+   */
+  500: unknown
   /**
    * Runtime shutting down
    */
@@ -19545,6 +19673,10 @@ export type SessionExecutionContextSnapshotErrors = {
    * Execution evidence was not found in the selected Scope and session
    */
   404: unknown
+  /**
+   * Execution computation failed
+   */
+  500: unknown
   /**
    * Runtime shutting down
    */
@@ -19600,6 +19732,10 @@ export type SessionExecutionContextItemsErrors = {
    * Execution evidence was not found in the selected Scope and session
    */
   404: unknown
+  /**
+   * Execution computation failed
+   */
+  500: unknown
   /**
    * Runtime shutting down
    */
@@ -19671,6 +19807,10 @@ export type SessionExecutionTrajectoryErrors = {
    */
   404: unknown
   /**
+   * Execution computation failed
+   */
+  500: unknown
+  /**
    * Runtime shutting down
    */
   503: RuntimeShuttingDownError
@@ -19711,6 +19851,10 @@ export type SessionExecutionNodeErrors = {
    * Execution evidence was not found in the selected Scope and session
    */
   404: unknown
+  /**
+   * Execution computation failed
+   */
+  500: unknown
   /**
    * Runtime shutting down
    */
@@ -19756,6 +19900,10 @@ export type SessionExecutionContentErrors = {
    */
   404: unknown
   /**
+   * Execution computation failed
+   */
+  500: unknown
+  /**
    * Runtime shutting down
    */
   503: RuntimeShuttingDownError
@@ -19799,6 +19947,10 @@ export type SessionExecutionContentSectionsErrors = {
    * Execution evidence was not found in the selected Scope and session
    */
   404: unknown
+  /**
+   * Execution computation failed
+   */
+  500: unknown
   /**
    * Runtime shutting down
    */
@@ -19847,6 +19999,10 @@ export type SessionExecutionContentSearchErrors = {
    * Execution evidence was not found in the selected Scope and session
    */
   404: unknown
+  /**
+   * Execution computation failed
+   */
+  500: unknown
   /**
    * Runtime shutting down
    */
@@ -23043,6 +23199,589 @@ export type SessionImportResponses = {
 }
 
 export type SessionImportResponse = SessionImportResponses[keyof SessionImportResponses]
+
+export type SessionTransferHostData = {
+  body?: never
+  path?: never
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/host"
+}
+
+export type SessionTransferHostErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferHostError = SessionTransferHostErrors[keyof SessionTransferHostErrors]
+
+export type SessionTransferHostResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferHost
+}
+
+export type SessionTransferHostResponse = SessionTransferHostResponses[keyof SessionTransferHostResponses]
+
+export type SessionTransferCancellationsData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}/cancellations"
+}
+
+export type SessionTransferCancellationsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferCancellationsError =
+  SessionTransferCancellationsErrors[keyof SessionTransferCancellationsErrors]
+
+export type SessionTransferCancellationsResponses = {
+  /**
+   * Session transfer result
+   */
+  200: Array<SessionTransferCancellation>
+}
+
+export type SessionTransferCancellationsResponse =
+  SessionTransferCancellationsResponses[keyof SessionTransferCancellationsResponses]
+
+export type SessionTransferCompleteCancellationData = {
+  body?: never
+  path: {
+    sessionID: string
+    migrationID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}/cancellations/{migrationID}/complete"
+}
+
+export type SessionTransferCompleteCancellationErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferCompleteCancellationError =
+  SessionTransferCompleteCancellationErrors[keyof SessionTransferCompleteCancellationErrors]
+
+export type SessionTransferCompleteCancellationResponses = {
+  /**
+   * Session transfer result
+   */
+  200: boolean
+}
+
+export type SessionTransferCompleteCancellationResponse =
+  SessionTransferCompleteCancellationResponses[keyof SessionTransferCompleteCancellationResponses]
+
+export type SessionTransferStageData = {
+  body?: {
+    file: Blob | File
+  }
+  path?: never
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/stage"
+}
+
+export type SessionTransferStageErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferStageError = SessionTransferStageErrors[keyof SessionTransferStageErrors]
+
+export type SessionTransferStageResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferReceipt
+}
+
+export type SessionTransferStageResponse = SessionTransferStageResponses[keyof SessionTransferStageResponses]
+
+export type SessionTransferActivateData = {
+  body?: SessionTransferActivation
+  path?: never
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/activate"
+}
+
+export type SessionTransferActivateErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferActivateError = SessionTransferActivateErrors[keyof SessionTransferActivateErrors]
+
+export type SessionTransferActivateResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferReceipt
+}
+
+export type SessionTransferActivateResponse = SessionTransferActivateResponses[keyof SessionTransferActivateResponses]
+
+export type SessionTransferDestinationData = {
+  body?: never
+  path: {
+    migrationID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/destination/{migrationID}"
+}
+
+export type SessionTransferDestinationErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferDestinationError = SessionTransferDestinationErrors[keyof SessionTransferDestinationErrors]
+
+export type SessionTransferDestinationResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferReceipt
+}
+
+export type SessionTransferDestinationResponse =
+  SessionTransferDestinationResponses[keyof SessionTransferDestinationResponses]
+
+export type SessionTransferDiscardData = {
+  body?: SessionTransferCancellation
+  path: {
+    migrationID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/destination/{migrationID}/discard"
+}
+
+export type SessionTransferDiscardErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferDiscardError = SessionTransferDiscardErrors[keyof SessionTransferDiscardErrors]
+
+export type SessionTransferDiscardResponses = {
+  /**
+   * Session transfer result
+   */
+  200: boolean
+}
+
+export type SessionTransferDiscardResponse = SessionTransferDiscardResponses[keyof SessionTransferDiscardResponses]
+
+export type SessionTransferStatusData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}"
+}
+
+export type SessionTransferStatusErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferStatusError = SessionTransferStatusErrors[keyof SessionTransferStatusErrors]
+
+export type SessionTransferStatusResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferState | null
+}
+
+export type SessionTransferStatusResponse = SessionTransferStatusResponses[keyof SessionTransferStatusResponses]
+
+export type SessionTransferPrepareData = {
+  body?: SessionTransferPrepare
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}/prepare"
+}
+
+export type SessionTransferPrepareErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferPrepareError = SessionTransferPrepareErrors[keyof SessionTransferPrepareErrors]
+
+export type SessionTransferPrepareResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferState
+}
+
+export type SessionTransferPrepareResponse = SessionTransferPrepareResponses[keyof SessionTransferPrepareResponses]
+
+export type SessionTransferArchiveData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}/archive"
+}
+
+export type SessionTransferArchiveErrors = {
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type SessionTransferArchiveError = SessionTransferArchiveErrors[keyof SessionTransferArchiveErrors]
+
+export type SessionTransferArchiveResponses = {
+  /**
+   * Validated Session transfer ZIP
+   */
+  200: Blob | File
+}
+
+export type SessionTransferArchiveResponse = SessionTransferArchiveResponses[keyof SessionTransferArchiveResponses]
+
+export type SessionTransferCommitData = {
+  body?: SessionTransferReceipt
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}/commit"
+}
+
+export type SessionTransferCommitErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferCommitError = SessionTransferCommitErrors[keyof SessionTransferCommitErrors]
+
+export type SessionTransferCommitResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferActivation
+}
+
+export type SessionTransferCommitResponse = SessionTransferCommitResponses[keyof SessionTransferCommitResponses]
+
+export type SessionTransferCompleteData = {
+  body?: SessionTransferReceipt
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}/complete"
+}
+
+export type SessionTransferCompleteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferCompleteError = SessionTransferCompleteErrors[keyof SessionTransferCompleteErrors]
+
+export type SessionTransferCompleteResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferState | null
+}
+
+export type SessionTransferCompleteResponse = SessionTransferCompleteResponses[keyof SessionTransferCompleteResponses]
+
+export type SessionTransferCancelData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session-transfer/{sessionID}/cancel"
+}
+
+export type SessionTransferCancelErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Service unavailable or runtime shutting down
+   */
+  503: ServiceUnavailableError | StorageServiceError | RuntimeShuttingDownError
+}
+
+export type SessionTransferCancelError = SessionTransferCancelErrors[keyof SessionTransferCancelErrors]
+
+export type SessionTransferCancelResponses = {
+  /**
+   * Session transfer result
+   */
+  200: SessionTransferCancellation
+}
+
+export type SessionTransferCancelResponse = SessionTransferCancelResponses[keyof SessionTransferCancelResponses]
 
 export type CortexListData = {
   body?: never
@@ -28369,6 +29108,137 @@ export type AssetGetResponses = {
    */
   200: unknown
 }
+
+export type BrowserPreviewData = {
+  body?: {
+    url: string
+  }
+  path: {
+    directory: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+    mode?: "scope"
+  }
+  url: "/{directory}/browser/preview"
+}
+
+export type BrowserPreviewErrors = {
+  /**
+   * Invalid preview request
+   */
+  400: {
+    code: string
+    message: string
+  }
+  /**
+   * Preview request is too large
+   */
+  413: {
+    code: string
+    message: string
+  }
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type BrowserPreviewError = BrowserPreviewErrors[keyof BrowserPreviewErrors]
+
+export type BrowserPreviewResponses = {
+  /**
+   * Public metadata or a typed unavailable reason
+   */
+  200: BrowserPreviewResult
+}
+
+export type BrowserPreviewResponse = BrowserPreviewResponses[keyof BrowserPreviewResponses]
+
+export type BrowserDataContextData = {
+  body?: BrowserDataContextInput
+  path: {
+    directory: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+    mode?: "session" | "scope"
+    sessionID?: string
+    presentation?: "auto" | "native"
+    protocolVersion?: number
+    sinceSeq?: number
+    epoch?: string
+    nativeTicket?: string
+  }
+  url: "/{directory}/browser/data-context"
+}
+
+export type BrowserDataContextErrors = {
+  /**
+   * Browser data access rejected
+   */
+  400: BrowserApiError
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type BrowserDataContextError = BrowserDataContextErrors[keyof BrowserDataContextErrors]
+
+export type BrowserDataContextResponses = {
+  /**
+   * Profile data context
+   */
+  200: BrowserDataContext
+}
+
+export type BrowserDataContextResponse = BrowserDataContextResponses[keyof BrowserDataContextResponses]
+
+export type BrowserReleaseDataContextData = {
+  body?: never
+  path: {
+    directory: string
+    contextId: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+    mode?: "session" | "scope"
+    sessionID?: string
+    presentation?: "auto" | "native"
+    protocolVersion?: number
+    sinceSeq?: number
+    epoch?: string
+    nativeTicket?: string
+  }
+  url: "/{directory}/browser/data-context/{contextId}"
+}
+
+export type BrowserReleaseDataContextErrors = {
+  /**
+   * Browser data access rejected
+   */
+  400: BrowserApiError
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type BrowserReleaseDataContextError = BrowserReleaseDataContextErrors[keyof BrowserReleaseDataContextErrors]
+
+export type BrowserReleaseDataContextResponses = {
+  /**
+   * Data context released
+   */
+  200: boolean
+}
+
+export type BrowserReleaseDataContextResponse =
+  BrowserReleaseDataContextResponses[keyof BrowserReleaseDataContextResponses]
 
 export type BrowserOpenPageData = {
   body?: BrowserOpenPage

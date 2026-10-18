@@ -69,7 +69,10 @@ async function run(
     | "tools"
     | "tools-stop"
     | "tools-preview"
-    | "length",
+    | "length"
+    | "tools-forbidden"
+    | "tool-start-forbidden",
+  failure?: Error,
 ) {
   await using tmp = await tmpdir({ git: true })
   return ScopeContext.provide({
@@ -107,6 +110,7 @@ async function run(
       let calls = 0
       let effects = 0
       let disposed = 0
+      let modelCompletions = 0
       let preview: string | undefined
       let previewEffects = 0
       spyOn(SessionRetry, "delay").mockReturnValue(0)
@@ -151,8 +155,16 @@ async function run(
                 yield { type: "finish" as const }
                 return
               }
-              if (mode === "tools" || mode === "tools-stop" || mode === "tools-preview") {
+              if (
+                mode === "tools" ||
+                mode === "tools-stop" ||
+                mode === "tools-preview" ||
+                mode === "tools-forbidden" ||
+                mode === "tool-start-forbidden"
+              ) {
                 yield { type: "start-step" as const }
+                if (mode === "tool-start-forbidden")
+                  yield { type: "tool-input-start" as const, id: `call-${attempt}`, toolName: "probe" }
                 if (mode === "tools-preview") {
                   const raw = JSON.stringify({ attempt, label: "x".repeat(60) })
                   yield { type: "tool-input-start" as const, id: `call-${attempt}`, toolName: "probe" }
@@ -209,9 +221,10 @@ async function run(
                 yield {
                   type: "error" as const,
                   error:
-                    mode === "tls"
+                    failure ??
+                    (mode === "tls"
                       ? new Error("unknown certificate verification error")
-                      : Object.assign(new TypeError("getaddrinfo ETIMEOUT example.invalid"), { code: "ETIMEOUT" }),
+                      : Object.assign(new TypeError("getaddrinfo ETIMEOUT example.invalid"), { code: "ETIMEOUT" })),
                 }
               }
             })(),
@@ -229,7 +242,7 @@ async function run(
           const result = await dispatch(input)
           if (!failed) {
             failed = true
-            throw Object.assign(new Error("post-dispatch failure"), { code: "ECONNRESET" })
+            throw failure ?? Object.assign(new Error("post-dispatch failure"), { code: "ECONNRESET" })
           }
           return result
         })
@@ -247,6 +260,7 @@ async function run(
           probe: {
             inputSchema: z.object({}),
             async execute(input: unknown, options) {
+              expect(modelCompletions).toBe(1)
               effects++
               const output = { output: "done", title: "probe", metadata: {} }
               processor.beginExecution(options.toolCallId).complete(input, output)
@@ -255,6 +269,8 @@ async function run(
           },
         },
         executorKinds: { probe: "control_plane" },
+        ...(mode === "tools-forbidden" || mode === "tool-start-forbidden" ? { toolChoice: "none" as const } : {}),
+        onModelStreamSettled: () => modelCompletions++,
       })
       const recordedCalls = await RolloutLedger.calls(owner, user.info.id)
       const artifacts = await Promise.all(
@@ -270,6 +286,7 @@ async function run(
         calls,
         effects,
         disposed,
+        modelCompletions,
         preview,
         previewEffects,
         message: await MessageV2.get({ sessionID: session.id, messageID: assistant.id }),
@@ -295,6 +312,7 @@ test(
     expect(result.calls).toBe(2)
     expect(result.effects).toBe(1)
     expect(result.disposed).toBe(2)
+    expect(result.modelCompletions).toBe(1)
     expect(
       result.message.parts
         .filter((part) => part.type === "tool")
@@ -321,9 +339,45 @@ test(
     expect(result.calls).toBe(1 + SessionRetry.RETRY_MAX_ATTEMPTS)
     expect(result.effects).toBe(0)
     expect(result.disposed).toBe(result.calls)
+    expect(result.modelCompletions).toBe(1)
     expect(result.message.info).toMatchObject({ finish: "error", error: { name: "APIError" } })
   }),
 )
+
+test.each([
+  "Our servers are currently overloaded. Please try again later.",
+  "Selected model is at capacity. Please try a different model.",
+])("subscription overload recovers without executing failed proposals: %s", (message) =>
+  runtime.run(async () => {
+    const result = await run("stream", new Error(message))
+    expect(result.calls).toBe(2)
+    expect(result.effects).toBe(1)
+    expect(result.disposed).toBe(2)
+    expect(result.message.parts.filter((part) => part.type === "text").map((part) => part.text)).toEqual([
+      "valid answer",
+    ])
+    expect(result.recordedCalls.map((call) => call.status)).toEqual(["failed", "completed"])
+    expect(JSON.stringify(MessageV2.projectModelMessages([result.message]).messages)).not.toContain("discard this")
+  }),
+)
+
+test("subscription capacity errors respect exhaustion, cancellation and the tool-dispatch boundary", () =>
+  runtime.run(async () => {
+    const failure = new Error("Selected model is at capacity. Please try a different model.")
+    const exhausted = await run("exhausted", failure)
+    expect(exhausted.calls).toBe(1 + SessionRetry.RETRY_MAX_ATTEMPTS)
+    expect(exhausted.effects).toBe(0)
+    expect(exhausted.disposed).toBe(exhausted.calls)
+    expect(exhausted.message.info).toMatchObject({ finish: "error", error: { name: "APIError" } })
+    const cancelled = await run("cancel", failure)
+    expect(cancelled.calls).toBe(1)
+    expect(cancelled.effects).toBe(0)
+    expect(cancelled.message.info).toMatchObject({ finish: "error", error: { name: "MessageAbortedError" } })
+    const dispatched = await run("dispatch", failure)
+    expect(dispatched.calls).toBe(1)
+    expect(dispatched.effects).toBe(1)
+    expect(dispatched.message.info).toMatchObject({ finish: "error" })
+  }))
 
 test(
   "retry removes incomplete content from persisted history and the next model context",
@@ -482,6 +536,21 @@ test(
     expect(result.message.info.error).toBeUndefined()
   }),
 )
+
+for (const mode of ["tools-forbidden", "tool-start-forbidden"] as const) {
+  test(
+    `toolChoice none rejects ${mode} before scheduling or execution`,
+    runtime.bind(async () => {
+      const dispatch = spyOn(ToolScheduler, "dispatch")
+      const result = await run(mode)
+      expect(result.calls).toBe(1)
+      expect(result.effects).toBe(0)
+      expect(dispatch).not.toHaveBeenCalled()
+      expect(result.message.parts.filter((part) => part.type === "tool")).toHaveLength(0)
+      expect(result.message.info).toMatchObject({ finish: "error" })
+    }),
+  )
+}
 
 test(
   "finishing a reply does not drain unrelated session writes",

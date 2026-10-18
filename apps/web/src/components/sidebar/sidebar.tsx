@@ -27,7 +27,6 @@ import { BRAND_ASSETS, brandAssetPath, holosLogoPath } from "@/utils/brand-asset
 import { base64Encode } from "@ericsanchezok/synergy-util/encode"
 import { getScopeLabel } from "@/utils/scope"
 import { useHolos } from "@/context/holos"
-import { useCommand } from "@/context/command"
 import { DialogScopeEdit } from "@/components/dialog/dialog-scope-edit"
 import { useConfirm } from "@/components/dialog/confirm-dialog"
 import { archiveProjectConfirm } from "@/components/dialog/confirm-copy"
@@ -59,6 +58,7 @@ const ORPHAN_CHAT_GROUP_ID = "__orphan__"
 interface SidebarProps {
   integrated?: boolean
   onSearchOpen: () => void
+  onCreateProject: () => void
 }
 
 function runningChildTasksForEntry(globalSync: ReturnType<typeof useGlobalSync>, entry: NavEntry): boolean {
@@ -96,7 +96,6 @@ export function Sidebar(props: SidebarProps) {
   const newTask = useNewTaskNavigation(navigate)
   const location = useLocation()
   const params = useParams()
-  const command = useCommand()
   const productUpdate = useProductUpdate()
   const { _ } = useLingui()
 
@@ -413,8 +412,6 @@ export function Sidebar(props: SidebarProps) {
     layout.scopes.pinScope(scope)
   }
 
-  const handleAddProject = () => command.trigger("project.create")
-
   const handleSessionClick = (scope: LocalScope, entry: NavEntry) => {
     navStart({ dir: base64Encode(scope.id), to: entry.id, scopeID: scope.id, trigger: "sidebar" })
     navigate(`/${base64Encode(scope.id)}/session/${entry.id}`)
@@ -639,6 +636,19 @@ export function Sidebar(props: SidebarProps) {
           }
         >
           <div class="sb-scroll">
+            <Show when={layout.nav.error()}>
+              <div role="alert" class="sb-section-empty">
+                {_(sidebar.navigationFailed)}
+              </div>
+              <button
+                type="button"
+                class="sb-load-more-btn"
+                disabled={layout.nav.loading()}
+                onClick={() => void layout.nav.retry()}
+              >
+                {_(sidebar.retryNavigation)}
+              </button>
+            </Show>
             <Show when={layout.nav.scopeIndexLoaded()}>
               <div class="sb-session-tag-filter" onClick={(event) => event.stopPropagation()}>
                 <Icon name={getSemanticIcon("notes.tag")} size="small" class="text-icon-weak-base" />
@@ -750,10 +760,12 @@ export function Sidebar(props: SidebarProps) {
               <Show
                 when={layout.nav.scopeIndexLoaded()}
                 fallback={
-                  <div class="flex flex-col items-center justify-center h-full min-h-[200px] gap-3">
-                    <Spinner class="text-text-weak size-8" />
-                    <span class="text-text-weak text-xs">{_(sidebar.loadingProjects)}</span>
-                  </div>
+                  <Show when={!layout.nav.error()}>
+                    <div class="flex flex-col items-center justify-center h-full min-h-[200px] gap-3">
+                      <Spinner class="text-text-weak size-8" />
+                      <span class="text-text-weak text-xs">{_(sidebar.loadingProjects)}</span>
+                    </div>
+                  </Show>
                 }
               >
                 {/* Recent */}
@@ -787,7 +799,18 @@ export function Sidebar(props: SidebarProps) {
                   <SidebarDisclosure open={recentSectionOpen()}>
                     <Show
                       when={recentEntries().length > 0}
-                      fallback={<div class="sb-section-empty">{_(sidebar.noRecentSessions)}</div>}
+                      fallback={
+                        <Show
+                          when={layout.nav.recentLoaded() && !layout.nav.error()}
+                          fallback={
+                            <Show when={layout.nav.loading()}>
+                              <Spinner />
+                            </Show>
+                          }
+                        >
+                          <div class="sb-section-empty">{_(sidebar.noRecentSessions)}</div>
+                        </Show>
+                      }
                     >
                       <SidebarSessionList
                         entries={filterEntries(recentEntries())}
@@ -980,19 +1003,21 @@ export function Sidebar(props: SidebarProps) {
                         </button>
                       </Tooltip>
                     </Show>
-                    <Tooltip value={_(sidebar.addProject)} placement="top">
-                      <button
-                        type="button"
-                        class="sb-projects-header-plus"
-                        aria-label={_(sidebar.addProject)}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleAddProject()
-                        }}
-                      >
-                        <Icon name={getSemanticIcon("action.add")} size="small" />
-                      </button>
-                    </Tooltip>
+                    <Show when={globalSDK.capabilities.has("workbench")}>
+                      <Tooltip value={_(sidebar.addProject)} placement="top">
+                        <button
+                          type="button"
+                          class="sb-projects-header-plus"
+                          aria-label={_(sidebar.addProject)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            props.onCreateProject()
+                          }}
+                        >
+                          <Icon name={getSemanticIcon("action.add")} size="small" />
+                        </button>
+                      </Tooltip>
+                    </Show>
                   </div>
 
                   <SidebarDisclosure open={projectsSectionOpen()}>

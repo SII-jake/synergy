@@ -37,6 +37,8 @@ Web and Desktop let users choose a computer connection, project and applicable m
 
 A session belongs to a Scope and references a stable Workspace identity, or has no local files. New-task setup chooses the project's main folder or a Worktree while retaining Scope ownership. The Session keeps its actual binding after the setup strip disappears; new-task folder choices offer confirmation for unavailable project folders, and advanced resource management handles custom binding repair.
 
+New local Home sessions use a shared, persistent working folder separate from configuration and account data; its location follows the [Runtime storage root](../reference/storage-and-paths.md#physical-layout). Selecting another Workspace or no files overrides that default. Existing sessions retain their selections, and files survive session deletion or Runtime restart.
+
 Directory selection and recovery follow the explicit confirmation, draft preservation and flat-list rules in the [Web product contract](../../apps/web/PRODUCT.md#working-directory-selection).
 
 Sessions can share a Workspace. Explicitly changing its local binding updates every referencing Session and requires idle file resources. Imported history remains unavailable for local execution until deliberately rebound. Open file tabs retain the directory version they were opened against, so rebinding cannot silently redirect a pending edit.
@@ -168,3 +170,7 @@ Pause stops current execution and keeps its task resumable. Continue resumes it;
 ## Session tags
 
 Sessions carry optional user-defined tags, with up to 20 tags of 40 characters each. The session actions menu adds or removes tags. Sidebar tag search filters matching sessions across Home and Projects, including paginated history; pressing Enter also searches a tag absent from the loaded suggestions. Clearing the filter restores normal navigation.
+
+## Move a paused task to another device
+
+Add the destination in the server selector, then choose “Move to another device” from the paused task menu. The dialog shows preparation, copying and handoff progress. Before handoff you can cancel; after handoff use Retry to finish the same destination. “Open on destination” selects that connection and opens the preserved task. It stays paused until you click Continue. Both devices must be online and compatible; unsupported task bindings or files produce an explicit error. Detailed restrictions follow [Session transfer](../architecture/session-transfer.md).
