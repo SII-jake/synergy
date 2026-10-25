@@ -626,7 +626,19 @@ function createGlobalSync() {
       request,
       readSyncVersion(headers),
     )
-    if (!accepted) return false
+    if (!accepted) {
+      if (resource === "message") {
+        console.warn("[sync] snapshot superseded", {
+          scopeKey,
+          sessionID,
+          generation: request.generation,
+          revision: request.revision,
+          currentVersion: resourceFreshness.current({ scopeKey, sessionID, resource }),
+          responseVersion: readSyncVersion(headers),
+        })
+      }
+      return false
+    }
     apply()
     return true
   }
@@ -660,8 +672,19 @@ function createGlobalSync() {
     event: { epoch?: unknown; seq?: unknown },
     apply: () => void,
   ) {
-    const accepted = resourceFreshness.acceptEvent({ scopeKey, sessionID, resource }, parseSyncVersion(event))
-    if (!accepted) return false
+    const version = parseSyncVersion(event)
+    const accepted = resourceFreshness.acceptEvent({ scopeKey, sessionID, resource }, version)
+    if (!accepted) {
+      if (resource === "message") {
+        console.warn("[sync] message event dropped by freshness gate", {
+          scopeKey,
+          sessionID,
+          eventVersion: version,
+          currentVersion: resourceFreshness.current({ scopeKey, sessionID, resource }),
+        })
+      }
+      return false
+    }
     apply()
     return true
   }
@@ -1775,7 +1798,16 @@ function createGlobalSync() {
   // per-message part snapshots, supersede retries), so a repair cannot
   // clobber newer streaming state.
   function reloadSessionWindow(scopeKey: string, sessionID: string, options?: { refreshInbox?: boolean }) {
-    if (!options?.refreshInbox && children[scopeKey]?.[0].messageWindow[sessionID]?.mode !== "latest") return
+    if (!options?.refreshInbox && children[scopeKey]?.[0].messageWindow[sessionID]?.mode !== "latest") {
+      console.warn("[sync] reloadSessionWindow skipped: window not latest/missing", {
+        scopeKey,
+        sessionID,
+        hasMetadata: children[scopeKey]?.[0].messageWindow[sessionID] !== undefined,
+        windowMode: children[scopeKey]?.[0].messageWindow[sessionID]?.mode,
+        hasMessages: children[scopeKey]?.[0].message[sessionID] !== undefined,
+      })
+      return
+    }
     const inboxRequest = options?.refreshInbox ? captureResourceRequest(scopeKey, sessionID, "inbox") : undefined
     void sessionWindowReload
       .load(bucketKey(scopeKey, sessionID), {
@@ -2161,6 +2193,16 @@ function createGlobalSync() {
           const metadata = store.messageWindow[sessionID]
           const result = reconcileLoadedMessage(messages, metadata, info)
           if (!result || !metadata) {
+            console.warn("[sync] message.updated dropped: no window snapshot", {
+              scopeKey,
+              sessionID,
+              messageID: info.id,
+              role: info.role,
+              hasMessages: messages !== undefined,
+              hasMetadata: metadata !== undefined,
+              messageCount: messages?.length,
+              windowMode: metadata?.mode,
+            })
             setLatestContextMessage(scopeKey, sessionID, latestContextMessage)
             return
           }

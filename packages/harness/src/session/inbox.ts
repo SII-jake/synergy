@@ -451,6 +451,69 @@ export namespace SessionInbox {
     return SessionHistory.latestRootID(sessionID)
   }
 
+  /**
+   * Drain queued steer items into the turn rooted at `rootID`. A steer can
+   * only ride a turn whose rollout run is still open: when the run is
+   * terminal (completed/failed/cancelled — the same set enqueueAdmission
+   * treats as closed), attaching beneath it makes RolloutLifecycle.start
+   * refuse the turn and the wake loop retry forever. In that case active
+   * steer items are promoted to tasks so they materialize as a fresh root
+   * instead; passive no-reply items keep their mode since no reply was
+   * ever requested.
+   */
+  export async function drainSteerForTurn(
+    sessionID: string,
+    rootID: string,
+    options?: { guiding?: boolean },
+  ): Promise<MessageV2.WithParts[]> {
+    const steerItems = await peekSteer(sessionID)
+    if (steerItems.length === 0) return []
+    const session = await readSession(sessionID)
+    const { RolloutLedger } = await import("./rollout/ledger")
+    const { RolloutLifecycle } = await import("./rollout/lifecycle")
+    const run = await RolloutLedger.getRun(RolloutLifecycle.owner(session), rootID).catch((error) => {
+      if (error instanceof Storage.NotFoundError) return undefined
+      throw error
+    })
+    if (run && ["cancelled", "completed", "failed"].includes(run.status)) {
+      const active = steerItems.filter((item) => item.admission !== "idle_no_reply")
+      for (const item of active) {
+        await writeItem({ ...item, mode: "task" }, true)
+      }
+      if (active.length > 0) {
+        log.warn("steer items target a terminal rollout; promoted to fresh-root tasks", {
+          sessionID,
+          rootID,
+          count: active.length,
+        })
+      }
+      return []
+    }
+    log.info("drained steer items into session", { sessionID, count: steerItems.length })
+    const materialized: MessageV2.WithParts[] = []
+    for (const item of steerItems) {
+      const value = await materializeItem(item, rootID, options)
+      if (value) materialized.push(value)
+    }
+    return materialized
+  }
+
+  /**
+   * Whether the session's active, unacknowledged rollback blocks steer items
+   * from draining. The invoke loop and the drive gate share this predicate:
+   * disagreeing about it lets the drive wake a session the loop refuses to
+   * feed, which dead-locks the session in a materializing_input spin.
+   *
+   * An explicit `acknowledgeRollback` releases the hold: the queued steer
+   * drains on the next pass, materializes as the user's replacement branch,
+   * and the regular rollback-invalidation path then clears redo.
+   */
+  export async function rollbackBlocksSteer(sessionID: string): Promise<boolean> {
+    const rollback = (await SessionHistory.storedInfo(sessionID))?.rollback
+    if (rollback?.canUnrollback !== true) return false
+    return (await Session.get(sessionID)).rollbackAck?.rollbackID !== rollback.id
+  }
+
   export async function hasRunnableItem(
     sessionID: string,
     options?: { allowSteer?: boolean; allowPassive?: boolean; excludeIDs?: Set<string>; createdAfter?: number },
@@ -465,7 +528,7 @@ export namespace SessionInbox {
     if (options?.allowSteer === false) return false
     if (items.some((item) => item.admission === "idle_no_reply" && item.status !== "failed")) return true
     if (!items.some((item) => item.mode === "steer" && item.status !== "failed")) return false
-    if ((await SessionHistory.storedInfo(sessionID))?.rollback?.canUnrollback) return false
+    if (await rollbackBlocksSteer(sessionID)) return false
     return !!(await latestRootID(sessionID))
   }
 

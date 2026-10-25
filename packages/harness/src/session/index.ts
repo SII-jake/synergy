@@ -1215,7 +1215,7 @@ export namespace Session {
 
   export async function acknowledgeRollback(id: string, rollbackID: string): Promise<RollbackAck> {
     await SessionCompat.requireImported(id)
-    return Storage.transaction(async () => {
+    const { ack, changed } = await Storage.transaction(async () => {
       const session = await SessionManager.requireSession(id)
       const scope = session.scope as Scope
       const scopeID = asScopeID(scope.id)
@@ -1246,8 +1246,19 @@ export namespace Session {
         })
       }
       if (changed) await publishInfo(SessionEvent.Updated, result)
-      return rollbackAck
+      return { ack: rollbackAck, changed }
     })
+    if (changed) {
+      // Ack releases the steer hold (see SessionInbox.rollbackBlocksSteer), but
+      // nothing else wakes the now-sleeping session — drive is only aroused by
+      // new work arriving. Wake it so the input the user already queued runs
+      // instead of waiting for yet another send.
+      const { SessionDrive } = await import("./drive")
+      await SessionDrive.request(id, "rollback-ack").catch((error) => {
+        log.warn("failed to wake session after rollback ack", { sessionID: id, error })
+      })
+    }
+    return ack
   }
 
   async function acknowledgeCompletionNoticeResult(

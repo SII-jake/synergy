@@ -3,12 +3,18 @@ import { $, sleep } from "bun"
 import { describe, expect, spyOn, test } from "bun:test"
 import path from "path"
 import { Bus } from "../../src/bus"
+import { PrimaryAgentIdentity } from "../../src/agent/primary-identity"
 import { Identifier } from "../../src/id/id"
 import { ScopeContext } from "../../src/scope/context"
 import { SessionEvent } from "../../src/session/event"
 import { MessageV2 } from "../../src/session/message-v2"
 import { Session } from "../../src/session"
+import { SessionDrive } from "../../src/session/drive"
 import { SessionHistory } from "../../src/session/history"
+import { SessionInbox } from "../../src/session/inbox"
+import { SessionManager } from "../../src/session/manager"
+import { RolloutLedger } from "../../src/session/rollout/ledger"
+import { RolloutLifecycle } from "../../src/session/rollout/lifecycle"
 import { Snapshot } from "../../src/session/snapshot"
 import { Storage } from "../../src/storage/storage"
 import { StoragePath } from "../../src/storage/path"
@@ -531,6 +537,163 @@ describe("session rollback history", () => {
               position: { type: "through", messageID: secondTurn[1].info.id },
             }),
           ).rejects.toBeInstanceOf(Session.ForkPointMissingError)
+
+          await Session.remove(session.id)
+        },
+      })
+    }))
+})
+
+describe("rollback steer suppression", () => {
+  test("queued steer keeps the drive asleep while the rollback is unacknowledged", () =>
+    runtime.run(async () => {
+      await using tmp = await tmpdir({ git: true })
+      await ScopeContext.provide({
+        scope: await tmp.scope(),
+        fn: async () => {
+          const session = await Session.create({})
+          await writeTurn(session.id, tmp.path, "first", "one")
+          await writeTurn(session.id, tmp.path, "second", "two")
+          await Session.rollback({ sessionID: session.id, numTurns: 1 })
+
+          // The user typed while the branch was busy, so the input landed as a
+          // steer item. While the rollback stays unacknowledged it must not
+          // wake the session: the invoke loop refuses to drain it, so a drive
+          // that woke for it would only spin.
+          await SessionInbox.enqueueUser(
+            {
+              sessionID: session.id,
+              model: { providerID: "openai", modelID: "gpt-4" },
+              parts: [{ type: "text", text: "replacement request" }],
+            },
+            { mode: "steer" },
+          )
+
+          try {
+            expect(await SessionDrive.request(session.id, "test-steer-suppressed")).toBe(false)
+          } finally {
+            SessionDrive.reset()
+          }
+
+          await Session.remove(session.id)
+        },
+      })
+    }))
+
+  test("acknowledging the rollback releases the queued steer back to the drive", () =>
+    runtime.run(async () => {
+      await using tmp = await tmpdir({ git: true })
+      await ScopeContext.provide({
+        scope: await tmp.scope(),
+        fn: async () => {
+          const session = await Session.create({})
+          await writeTurn(session.id, tmp.path, "first", "one")
+          await writeTurn(session.id, tmp.path, "second", "two")
+          const rollback = (await Session.rollback({
+            sessionID: session.id,
+            numTurns: 1,
+          })) as SessionHistory.RollbackEvent
+          await SessionInbox.enqueueUser(
+            {
+              sessionID: session.id,
+              model: { providerID: "openai", modelID: "gpt-4" },
+              parts: [{ type: "text", text: "replacement request" }],
+            },
+            { mode: "steer" },
+          )
+
+          await Session.acknowledgeRollback(session.id, rollback.id)
+
+          try {
+            expect(await SessionDrive.request(session.id, "test-steer-released")).toBe(true)
+            // The same predicate gates the invoke loop's drain, so the steer is
+            // runnable from the loop's perspective too.
+            expect(await SessionInbox.hasRunnableItem(session.id)).toBe(true)
+          } finally {
+            SessionDrive.reset()
+          }
+
+          await Session.remove(session.id)
+        },
+      })
+    }))
+})
+
+describe("steer reroute on a completed turn", () => {
+  test("steer released onto a completed turn is promoted to a fresh root task instead of crashing", () =>
+    runtime.run(async () => {
+      await using tmp = await tmpdir({ git: true })
+      await ScopeContext.provide({
+        scope: await tmp.scope(),
+        fn: async () => {
+          const session = await Session.create({})
+          const [hi] = await writeTurn(session.id, tmp.path, "hi", "hello")
+          const owner = RolloutLifecycle.owner(await Session.get(session.id))
+          await RolloutLedger.beginRun(owner, hi.info.id)
+          await RolloutLedger.finishRun(owner, hi.info.id, "completed")
+          // The surviving root after a rollback has a terminal rollout: any
+          // naively-attached steer would hit this exact refusal and the wake
+          // loop would retry it forever.
+          await expect(RolloutLedger.beginSegment({ owner, runID: hi.info.id, input: {} })).rejects.toThrow("terminal")
+
+          const steer = await SessionInbox.enqueueUser(
+            {
+              sessionID: session.id,
+              agent: PrimaryAgentIdentity.names.general,
+              model: { providerID: "test", modelID: "test" },
+              parts: [{ type: "text", text: "follow up" }],
+            },
+            { mode: "steer" },
+          )
+
+          // The turn's rollout run is terminal: the steer must not be attached
+          // beneath it; it is promoted to a task that opens a fresh root.
+          const drained = await SessionInbox.drainSteerForTurn(session.id, hi.info.id)
+          expect(drained).toHaveLength(0)
+          expect((await SessionInbox.getStored(session.id, steer.id)).mode).toBe("task")
+          expect(await SessionInbox.peekSteer(session.id)).toHaveLength(0)
+
+          const next = await SessionInbox.materializeNextTask(session.id)
+          expect(next.status).toBe("materialized")
+          const messages = await SessionHistory.modelMessages({ sessionID: session.id })
+          const newRoot = messages.findLast(
+            (message) => message.info.role === "user" && (message.info as MessageV2.User).isRoot,
+          )
+          expect(newRoot?.info.id).not.toBe(hi.info.id)
+          const freshSession = await Session.get(session.id)
+          const segment = await RolloutLifecycle.start(freshSession, newRoot!.info as MessageV2.User, [])
+          expect(segment.runID).toBe(newRoot!.info.id)
+
+          await Session.remove(session.id)
+        },
+      })
+    }))
+
+  test("steer on a live turn drains beneath its root", () =>
+    runtime.run(async () => {
+      await using tmp = await tmpdir({ git: true })
+      await ScopeContext.provide({
+        scope: await tmp.scope(),
+        fn: async () => {
+          const session = await Session.create({})
+          const [hi] = await writeTurn(session.id, tmp.path, "hi", "hello")
+          const owner = RolloutLifecycle.owner(await Session.get(session.id))
+          await RolloutLedger.beginRun(owner, hi.info.id)
+          const steer = await SessionInbox.enqueueUser(
+            {
+              sessionID: session.id,
+              agent: PrimaryAgentIdentity.names.general,
+              model: { providerID: "test", modelID: "test" },
+              parts: [{ type: "text", text: "follow up" }],
+            },
+            { mode: "steer" },
+          )
+
+          const drained = await SessionInbox.drainSteerForTurn(session.id, hi.info.id)
+          expect(drained).toHaveLength(1)
+          expect((drained[0].info as MessageV2.User).rootID).toBe(hi.info.id)
+          expect((drained[0].info as MessageV2.User).isRoot).toBe(false)
+          expect(await SessionInbox.peekSteer(session.id)).toHaveLength(0)
 
           await Session.remove(session.id)
         },

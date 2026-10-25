@@ -14319,7 +14319,7 @@ msgstr "放弃会话失败"
  *  Translate at use time via `useLocale().i18n._(descriptor)` or
  *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
 msgid "prompt.control.abandonHint"
-msgstr "按住 3 秒放弃"
+msgstr "按住 1 秒放弃"
 
 #. Runtime Lingui descriptors for prompt-input component strings.
  *  Each is a plain object with `id` + English `message`.

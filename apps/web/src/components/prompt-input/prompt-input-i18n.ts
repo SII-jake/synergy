@@ -199,7 +199,7 @@ export const PI = {
   pauseControlHint: { id: "prompt.control.pauseHint", message: "Stop the current turn; the session pauses" },
   continueControlHint: { id: "prompt.control.continueHint", message: "Resume from the breakpoint" },
   disabledControlHint: { id: "prompt.control.disabledHint", message: "Write a message to send" },
-  abandonHint: { id: "prompt.control.abandonHint", message: "Hold 3 seconds to abandon" },
+  abandonHint: { id: "prompt.control.abandonHint", message: "Hold 1 second to abandon" },
   abandonDone: { id: "prompt.control.abandonDone", message: "Execution abandoned" },
   abandonFailed: { id: "prompt.control.abandonFailed", message: "Failed to abandon the session" },
   selectAgent: { id: "prompt.selectAgent", message: "Select agent" },

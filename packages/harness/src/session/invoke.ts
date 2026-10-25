@@ -737,7 +737,7 @@ export namespace SessionInvoke {
 
                 step++
 
-                const rollbackActive = (await SessionHistory.storedInfo(sessionID))?.rollback?.canUnrollback === true
+                const rollbackActive = await SessionInbox.rollbackBlocksSteer(sessionID)
 
                 {
                   using control = await Lock.writeWithSignal(`session-control:${sessionID}`, abort)
@@ -747,13 +747,10 @@ export namespace SessionInvoke {
                   // so they can trigger a model call in this iteration. Context items follow
                   // in ② after the predicate confirms a call is needed (piggyback).
                   if (!rollbackActive) {
-                    const steerItems = await SessionInbox.peekSteer(sessionID)
-                    if (steerItems.length > 0) {
-                      log.info("drained steer items into session", { sessionID, count: steerItems.length })
-                      for (const item of steerItems) {
-                        const materialized = await SessionInbox.materializeItem(item, R.id, { guiding: true })
-                        if (materialized) msgs.push(materialized)
-                      }
+                    for (const materialized of await SessionInbox.drainSteerForTurn(sessionID, R.id, {
+                      guiding: true,
+                    })) {
+                      msgs.push(materialized)
                     }
                   }
 
@@ -1940,7 +1937,8 @@ export namespace SessionInvoke {
                 })
               }
 
-              if (await SessionInbox.hasRunnableItem(sessionID)) {
+              const rollbackActive = await SessionInbox.rollbackBlocksSteer(sessionID)
+              if (await SessionInbox.hasRunnableItem(sessionID, { allowSteer: !rollbackActive })) {
                 log.info("runnable inbox items detected, re-entering loop", { sessionID })
                 return true
               }

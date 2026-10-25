@@ -18,7 +18,7 @@ export type PromptControlState = "send" | "pause" | "continue" | "disabled"
 /** The long-press gesture is destructive (cancel a bound workflow, terminalize
  *  the turn) with no confirmation dialog, so the ring is the only confirmation
  *  and the threshold has to survive an accidental press during scroll. */
-export const ABANDON_HOLD_MS = 3000
+export const ABANDON_HOLD_MS = 1000
 
 /** Pointer travel that turns a hold into a drag or a scroll. */
 export const ABANDON_HOLD_TOLERANCE_PX = 8

@@ -81,7 +81,11 @@ export namespace SessionDrive {
   async function arbitrate(sessionID: string, reason: string, force: boolean): Promise<boolean> {
     if (SessionManager.isRunning(sessionID)) return false
     if (await isPaused(sessionID)) return false
-    if (await SessionInbox.hasRunnableItem(sessionID)) return true
+    // The invoke loop refuses to drain steer items while an unacknowledged
+    // rollback is active; reporting those items as runnable here would wake the
+    // session only for the loop to refuse them again, forever.
+    const suppressSteer = await SessionInbox.rollbackBlocksSteer(sessionID)
+    if (await SessionInbox.hasRunnableItem(sessionID, { allowSteer: !suppressSteer })) return true
     if (!force) {
       const proposal = await ContinuationKernel.propose(sessionID)
       if (!proposal) return false

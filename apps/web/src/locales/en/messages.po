@@ -14319,7 +14319,7 @@ msgstr "Failed to abandon the session"
  *  Translate at use time via `useLocale().i18n._(descriptor)` or
  *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
 msgid "prompt.control.abandonHint"
-msgstr "Hold 3 seconds to abandon"
+msgstr "Hold 1 second to abandon"
 
 #. Runtime Lingui descriptors for prompt-input component strings.
  *  Each is a plain object with `id` + English `message`.

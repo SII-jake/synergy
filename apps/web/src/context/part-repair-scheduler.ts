@@ -70,7 +70,10 @@ export function createPartRepairScheduler(
       const key = bucketKey(scopeKey, sessionID)
       const bucket = state(key)
       if (bucket.cancel) return
-      if (recentAttempts(bucket) >= maxAttempts) return
+      if (recentAttempts(bucket) >= maxAttempts) {
+        console.warn("[sync] part repair throttled", { scopeKey, sessionID, attempts: bucket.attempts.length })
+        return
+      }
       bucket.cancel = schedule(() => {
         bucket.cancel = undefined
         bucket.attempts.push(now())

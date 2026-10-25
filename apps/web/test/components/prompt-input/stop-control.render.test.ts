@@ -550,7 +550,7 @@ describe("single composer control", () => {
     try {
       const control = document.querySelector<HTMLButtonElement>(".prompt-input-submit")!
       control.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }))
-      await new Promise((resolve) => setTimeout(resolve, 3100))
+      await new Promise((resolve) => setTimeout(resolve, 1100))
       control.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))
       const release = new MouseEvent("click", { bubbles: true, cancelable: true })
       control.dispatchEvent(release)
@@ -574,7 +574,7 @@ describe("single composer control", () => {
     try {
       const control = document.querySelector<HTMLButtonElement>(".prompt-input-submit")!
       control.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }))
-      await new Promise((resolve) => setTimeout(resolve, 3100))
+      await new Promise((resolve) => setTimeout(resolve, 1100))
       expect(control.disabled).toBe(true)
       control.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))
       setStatusType("idle")
@@ -622,7 +622,7 @@ describe("single composer control", () => {
     try {
       const control = document.querySelector<HTMLButtonElement>(".prompt-input-submit")!
       control.dispatchEvent(new PointerEvent("pointerdown", { button: 0, clientX: 5, clientY: 5, bubbles: true }))
-      await new Promise((resolve) => setTimeout(resolve, 3100))
+      await new Promise((resolve) => setTimeout(resolve, 1100))
       control.dispatchEvent(new PointerEvent("pointerup", { button: 0, bubbles: true }))
       const release = new MouseEvent("click", { bubbles: true, cancelable: true })
       control.dispatchEvent(release)

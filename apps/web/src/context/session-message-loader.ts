@@ -90,6 +90,11 @@ export function createSessionMessageLoader<TResult, TInput = void>(options: Load
           }
           failures++
         }
+        console.warn("[sync] message loader superseded budget exhausted", {
+          sessionID,
+          attempts: failures,
+          hasSnapshot,
+        })
         throw new SessionMessageSnapshotSupersededError()
       }
 
