@@ -140,7 +140,7 @@ export function ProcessReasoning(props: {
               if (next) props.onInspect?.()
             }}
           >
-            <Icon name={getSemanticIcon("performance.trace")} size="small" />
+            <Icon name={getSemanticIcon("session.reasoning")} size="small" />
             <span data-slot="process-reasoning-status">
               <span data-slot="process-reasoning-label">
                 {props.running
