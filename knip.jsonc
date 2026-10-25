@@ -77,6 +77,7 @@
     "src/cli.ts",
     "swiftc",
     "codesign",
+    "openssl",
     "hdiutil",
     "sips",
     "iconutil",
@@ -184,6 +185,11 @@
     "packages/presets": {
       "entry": ["script/**/*.ts", "test/**/*.ts"],
       "project": ["src/**/*.ts", "script/**/*.ts", "test/**/*.ts"],
+    },
+    "packages/digital-twin": {
+      "entry": ["script/**/*.ts", "test/**/*.ts", "src/worker.ts"],
+      "project": ["src/**/*.ts", "script/**/*.ts", "test/**/*.ts"],
+      "ignoreDependencies": ["@ericsanchezok/synergy-server"],
     },
     "packages/browser-runtime": {
       "entry": ["test/**/*.ts"],
@@ -382,6 +388,8 @@
     "packages/testing": {
       "entry": ["script/**/*.ts", "test/**/*.ts"],
       "project": ["src/**/*.ts", "script/**/*.ts", "test/**/*.ts"],
+      // Root CI planning consumes these through this workspace's filtered installation.
+      "ignoreDependencies": ["@ericsanchezok/synergy-util", "@typescript/typescript6"],
     },
     "apps/web": {
       "entry": ["lingui.config.ts", "src/**/*.{ts,tsx}", "script/**/*.ts", "test/**/*.{ts,tsx}"],

@@ -13,6 +13,8 @@ import { ExecutionService } from "../../src/execution/service"
 import { ExecutionSchema } from "../../src/execution/schema"
 import { Session } from "@ericsanchezok/synergy-harness/session"
 import { reconcileContextUsage } from "@ericsanchezok/synergy-harness/context"
+import { RolloutSnapshot } from "@ericsanchezok/synergy-harness/rollout"
+import { Usage } from "@ericsanchezok/synergy-harness/usage"
 
 const runtime = await testRuntime()
 afterAll(() => runtime.close())
@@ -28,6 +30,37 @@ test("context history reads only its session metadata without building descendan
       expect(page.sessionID).toBe(session.id)
       expect(messages).not.toHaveBeenCalled()
       expect(children).not.toHaveBeenCalled()
+    }),
+  ))
+
+test("context readers share metadata and request sources never prepare a summary tree", () =>
+  runtime.run(() =>
+    fixture(async ({ session, call: seed, rootID }) => {
+      const call = await RolloutLedger.beginCall({
+        owner: seed.owner,
+        runID: rootID,
+        purpose: "general",
+        usageRole: "conversation",
+        model: seed.model,
+        request: {},
+      })
+      using bootstrap = spyOn(RolloutSnapshot, "modelCalls")
+      using children = spyOn(Session, "children")
+      using bodies = spyOn(MessageV2, "parts")
+      const [page, snapshot] = await Promise.all([
+        ExecutionService.contextHistory(session.id, { limit: 30 }),
+        ExecutionService.contextSnapshot(session.id, call.id),
+      ])
+      expect(page.items.find((item) => item.callID === call.id)).toEqual(snapshot)
+      await ExecutionService.contextItems(session.id, call.id, ExecutionSchema.ContextItemsQuery.parse({}))
+      const detail = await ExecutionService.node(session.id, snapshot.nodeID)
+      expect(detail.node.callID).toBe(call.id)
+      await ExecutionService.contextHistory(session.id, { limit: 30 })
+      expect(bootstrap).toHaveBeenCalledTimes(1)
+      expect(children).not.toHaveBeenCalled()
+      expect(bodies).not.toHaveBeenCalled()
+      await ExecutionService.summary(session.id)
+      expect(await ExecutionService.node(session.id, snapshot.nodeID)).toEqual(detail)
     }),
   ))
 
@@ -62,6 +95,49 @@ test("formal attribution retains its call identity when an assistant contains a 
       expect(
         (await Session.messages({ sessionID: session.id })).find((entry) => entry.info.id === message.id)!.info,
       ).not.toHaveProperty("contextUsage")
+    }),
+  ))
+
+test("late metadata notifications cannot replace newer canonical context attribution or usage", () =>
+  runtime.run(() =>
+    fixture(async ({ session, rootID, call }) => {
+      const next = await RolloutLedger.beginCall({
+        owner: call.owner,
+        runID: rootID,
+        purpose: "general",
+        usageRole: "conversation",
+        model: call.model,
+        request: {},
+      })
+      const before = (await Usage.collect({ sessionID: session.id })).filter(
+        (record) => record.kind === "call" && record.entityID === next.id,
+      )
+      const info = (await Session.messages({ sessionID: session.id })).find(
+        (message) => message.info.role === "assistant",
+      )!.info
+      if (info.role !== "assistant") throw new Error("Missing assistant fixture")
+      await Session.updateMessage({
+        ...info,
+        accounting: { kind: "rollout", callIDs: [next.id] },
+        contextUsage: { ...reconcileContextUsage(contextDraft(), 80), callID: next.id },
+      })
+      await complete(next, { inputTokens: 80 })
+      const current = await ExecutionService.contextSnapshot(session.id, next.id)
+      expect(current.usage?.totalInput).toBe(80)
+      expect(before.length).toBeGreaterThan(0)
+      for (const record of before)
+        await Bus.publish(Usage.Updated, {
+          owner: next.owner,
+          record,
+          revision: record.revision,
+          runID: record.runID,
+          recordID: record.id,
+          kind: record.kind,
+          status: record.status,
+          phase: "queued",
+        })
+      await Bus.publish(MessageV2.Event.Updated, { info })
+      expect(await ExecutionService.contextSnapshot(session.id, next.id)).toEqual(current)
     }),
   ))
 
@@ -248,6 +324,8 @@ test("context history pages only main conversation requests and reads bounded so
         created.push(next)
       }
       const base = "/session/" + session.id + "/execution/context/"
+      using current = spyOn(RolloutSnapshot, "current")
+      using replay = spyOn(RolloutSnapshot, "read")
       const response = await app.request(base + "history?limit=2")
       expect(response.status).toBe(200)
       const page = await response.json()
@@ -260,10 +338,37 @@ test("context history pages only main conversation requests and reads bounded so
       )
       expect(page.items[0].usage).toBeNull()
       expect(page.items[0].inputTokens).toBe(12)
+      const appended = await RolloutLedger.beginCall({
+        owner: call.owner,
+        runID: rootID,
+        purpose: "general",
+        usageRole: "conversation",
+        model: call.model,
+        request: {},
+      })
       const older = await (
         await app.request(base + "history?limit=2&cursor=" + encodeURIComponent(page.nextCursor))
       ).json()
       expect(older.items.map((item: { callID: string }) => item.callID)).toEqual([created[0].id])
+      expect(older.total).toBe(4)
+      const latest = await (await app.request(base + "history?limit=1")).json()
+      expect(latest.items[0]).toMatchObject({ callID: appended.id, requestNumber: 4, roundNumber: 1 })
+      const other = await RolloutLedger.beginCall({
+        owner: call.owner,
+        runID: "other-round",
+        purpose: "general",
+        usageRole: "conversation",
+        model: call.model,
+        request: {},
+      })
+      const scoped = await (await app.request(base + "history?runID=other-round")).json()
+      expect(scoped.total).toBe(1)
+      expect(scoped.items[0]).toMatchObject({ callID: other.id, requestNumber: 5, roundNumber: 2 })
+      expect((await app.request(base + "snapshots/" + created[0].id + "?runID=other-round")).status).toBe(404)
+      expect((await app.request(base + "history?runID=missing")).status).toBe(404)
+      expect(
+        (await app.request(base + "history?runID=other-round&cursor=" + encodeURIComponent(page.nextCursor))).status,
+      ).toBe(400)
       const items = await (
         await app.request(base + "snapshots/" + created[0].id + "/items?category=userMessages")
       ).json()
@@ -274,6 +379,8 @@ test("context history pages only main conversation requests and reads bounded so
       expect((await app.request(base + "snapshots/" + call.id)).status).toBe(404)
       expect((await app.request(base + "history?limit=501")).status).toBe(400)
       expect((await app.request(base + "snapshots/" + created[0].id + "/items?version=wrong")).status).toBe(400)
+      expect(current).not.toHaveBeenCalled()
+      expect(replay).not.toHaveBeenCalled()
     }),
   ))
 

@@ -1,6 +1,6 @@
 import { base64Decode } from "@ericsanchezok/synergy-util/encode"
 import { createStore, produce } from "solid-js/store"
-import { batch, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { createSimpleContext } from "@ericsanchezok/synergy-ui/context"
 import { createMediaQuery } from "@solid-primitives/media"
 import { useGlobalSync } from "../global-sync"
@@ -312,6 +312,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
 
     const [scopeIndex, setScopeIndex] = createSignal<ScopeNavEntry[]>([])
     const [navEntries, setNavEntries] = createStore<Record<string, NavListState>>({})
+    const [scopeNavRequests, setScopeNavRequests] = createStore<Record<string, NavRequestState | undefined>>({})
     const [rootNavStore, setRootNavStore] = createStore<Record<RootNavSectionKey, NavListState>>({
       home: emptyNavList(),
       channel: emptyNavList(),
@@ -340,10 +341,12 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
     })
     const scopeLoader = createNavRequest({ owner: () => globalSdk.client, publish: setScopeIndexRequest })
     const recentLoader = createNavRequest({ owner: () => globalSdk.client, publish: setRecentRequest })
+    const scopeNavLoaders = new Map<string, typeof scopeLoader>()
     const scopeIndexLoaded = () => scopeIndexRequest().loaded
     onCleanup(() => {
       scopeLoader.dispose()
       recentLoader.dispose()
+      for (const loader of scopeNavLoaders.values()) loader.dispose()
     })
 
     const channelProjection = createMemo(() => {
@@ -366,40 +369,51 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
     }
 
     async function loadScopeNav(directory: string, cursor?: NavCursor) {
-      if (navPending.has(directory)) return
-      navPending.add(directory)
-      try {
-        const res = await globalSdk.client.session.index({
-          scopeID: directory,
-          parentOnly: "true",
-          limit: NAV_FIRST_PAGE_LIMIT,
-          ...(cursor ? { cursorLastActivityAt: cursor.lastActivityAt, cursorId: cursor.id } : {}),
+      if (scopeNavRequests[directory]?.loading) return
+      let loader = scopeNavLoaders.get(directory)
+      if (!loader) {
+        loader = createNavRequest({
+          owner: () => globalSdk.client,
+          publish: (state) => setScopeNavRequests(directory, state),
         })
-        if (!res.data) return
-        const data = res.data
-        if (cursor) {
-          const existing = navEntries[directory]
-          const merged = [
-            ...(existing?.items ?? []),
-            ...data.items.filter((e) => !(existing?.items ?? []).some((x) => x.id === e.id)),
-          ] as NavEntry[]
-          setNavEntries(
-            directory,
-            mergeNavListByID(existing, { items: merged, nextCursor: data.nextCursor, total: data.total }),
-          )
-        } else {
-          setNavEntries(
-            directory,
-            mergeNavListByID(navEntries[directory], {
-              items: data.items as NavEntry[],
-              nextCursor: data.nextCursor,
-              total: data.total,
-            }),
-          )
-        }
-      } finally {
-        navPending.delete(directory)
+        scopeNavLoaders.set(directory, loader)
       }
+      await loader.run(
+        async (client, signal) =>
+          (
+            await client.session.index(
+              {
+                scopeID: directory,
+                parentOnly: "true",
+                limit: NAV_FIRST_PAGE_LIMIT,
+                ...(cursor ? { cursorLastActivityAt: cursor.lastActivityAt, cursorId: cursor.id } : {}),
+              },
+              { throwOnError: true, signal },
+            )
+          ).data,
+        (data) => {
+          if (cursor) {
+            const existing = navEntries[directory]
+            const merged = [
+              ...(existing?.items ?? []),
+              ...data.items.filter((e) => !(existing?.items ?? []).some((x) => x.id === e.id)),
+            ] as NavEntry[]
+            setNavEntries(
+              directory,
+              mergeNavListByID(existing, { items: merged, nextCursor: data.nextCursor, total: data.total }),
+            )
+          } else {
+            setNavEntries(
+              directory,
+              mergeNavListByID(navEntries[directory], {
+                items: data.items as NavEntry[],
+                nextCursor: data.nextCursor,
+                total: data.total,
+              }),
+            )
+          }
+        },
+      )
     }
 
     async function fetchChannelPage(channelType: ChannelNavType, limit: number, cursor?: NavCursor) {
@@ -703,10 +717,23 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       return rootNavStore[category]?.nextCursor != null
     }
 
-    // --- Nav event refresh ---
-    // On session.updated, refresh nav lists preserving current depth.
     const navRefreshTimers = new Map<string, ReturnType<typeof setTimeout>>()
     const NAV_REFRESH_DEBOUNCE_MS = 300
+    onCleanup(() => {
+      for (const timer of navRefreshTimers.values()) clearTimeout(timer)
+      navRefreshTimers.clear()
+    })
+    function scheduleNavRefresh(key: string, busy: () => boolean, refresh: () => Promise<void>) {
+      clearTimeout(navRefreshTimers.get(key))
+      navRefreshTimers.set(
+        key,
+        setTimeout(() => {
+          navRefreshTimers.delete(key)
+          if (busy()) return scheduleNavRefresh(key, busy, refresh)
+          void refresh()
+        }, NAV_REFRESH_DEBOUNCE_MS),
+      )
+    }
     function scheduleScopeIndexRefresh() {
       const pending = navRefreshTimers.get("__scopeIndex__")
       if (pending) clearTimeout(pending)
@@ -720,8 +747,18 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
     }
 
     function applyScopeRemoval(scopeID: string, directory?: string) {
+      clearTimeout(navRefreshTimers.get(scopeID))
+      navRefreshTimers.delete(scopeID)
       const removed = removeScopeFromIndex(scopeIndex(), scopeID, directory)
       server.scopes.close(scopeID)
+      scopeNavLoaders.get(scopeID)?.dispose()
+      scopeNavLoaders.delete(scopeID)
+      setScopeNavRequests(scopeID, undefined)
+      setNavEntries(
+        produce((entries) => {
+          delete entries[scopeID]
+        }),
+      )
       if (removed.removed) setScopeIndex(removed.entries)
 
       const navigation = removeScopeFromLoadedNavigation(
@@ -793,53 +830,35 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         const scope = info?.scope
         if (!scope) return
 
-        // Instant in-place projection: update any already-loaded nav entry for
-        // this session immediately (title/pin/activity/archive), so the sidebar
-        // doesn't lag the debounced refetch. The refetch below still runs as the
-        // authority for ordering, new entries, and project aggregates.
-        const navUpdate = navUpdateFromSession(info as Parameters<typeof navUpdateFromSession>[0], properties?.navEntry)
-        let channelApplied = false
-        {
-          const recentResult = applySessionToNavList(recentEntries, navUpdate)
-          if (recentResult.applied) setRecentEntries(recentResult.list)
-          const dir = scope.id
-          if (dir && navEntries[dir]) {
-            const scopeResult = applySessionToNavList(navEntries[dir], navUpdate)
-            if (scopeResult.applied) setNavEntries(dir, scopeResult.list)
-          }
-          for (const category of ROOT_NAV_SECTION_KEYS) {
-            if (!rootNavStore[category]) continue
-            const rootResult = applySessionToNavList(rootNavStore[category], navUpdate)
-            if (category === "channel") channelApplied = rootResult.applied
-            if (rootResult.applied) setRootNavStore(category, rootResult.list)
-          }
-        }
-
-        const recentPending = navRefreshTimers.get("__recent__")
-        if (recentPending) clearTimeout(recentPending)
-        navRefreshTimers.set(
-          "__recent__",
-          setTimeout(() => {
-            navRefreshTimers.delete("__recent__")
-            refreshGlobalRecent()
-          }, NAV_REFRESH_DEBOUNCE_MS),
-        )
-        const affectedRootSections = rootNavSectionsForSessionUpdate({
-          scopeID: scope.id,
-          navCategory: properties?.navEntry?.category,
-          channelType: properties?.navEntry?.channelType,
-          channelApplied,
+        const projection = properties?.navEntry
+        const navUpdate = navUpdateFromSession(info as Parameters<typeof navUpdateFromSession>[0], projection)
+        const recentResult = applySessionToNavList(recentEntries, navUpdate, projection)
+        if (recentResult.applied) setRecentEntries(recentResult.list)
+        const scopeResult =
+          scope.id && navEntries[scope.id]
+            ? applySessionToNavList(navEntries[scope.id], navUpdate, projection)
+            : undefined
+        if (scopeResult?.applied) setNavEntries(scope.id!, scopeResult.list)
+        const roots = ROOT_NAV_SECTION_KEYS.map((category) => {
+          const result = applySessionToNavList(rootNavStore[category], navUpdate, projection)
+          if (result.applied) setRootNavStore(category, result.list)
+          return { category, result }
         })
-        for (const category of affectedRootSections) {
-          const pending = navRefreshTimers.get(`__root_${category}`)
-          if (pending) clearTimeout(pending)
-          navRefreshTimers.set(
-            `__root_${category}`,
-            setTimeout(() => {
-              navRefreshTimers.delete(`__root_${category}`)
-              refreshRootNavSection(category)
-            }, NAV_REFRESH_DEBOUNCE_MS),
-          )
+        const recentBusy = () => recentRequest().loading || navPending.has("__refresh__recent__")
+        if (recentResult.refresh || recentBusy()) scheduleNavRefresh("__recent__", recentBusy, refreshGlobalRecent)
+        const affectedRootSections = new Set(
+          rootNavSectionsForSessionUpdate({
+            scopeID: scope.id,
+            navCategory: projection?.category,
+            channelType: projection?.channelType,
+            channelApplied: roots.some(({ category, result }) => category === "channel" && result.applied),
+          }),
+        )
+        for (const { category, result } of roots) {
+          if (!affectedRootSections.has(category) && !result.applied) continue
+          const busy = () => navPending.has(`__root_${category}`) || navPending.has(`__refresh_root_${category}`)
+          if (result.refresh || busy())
+            scheduleNavRefresh(`__root_${category}`, busy, () => refreshRootNavSection(category))
         }
         if (scope.id === "home") return
         // Managed Channel projects order within their account by the server's
@@ -858,15 +877,8 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         }
         const dir = scope.id
         if (!dir || !navEntries[dir]) return
-        const pending = navRefreshTimers.get(dir)
-        if (pending) clearTimeout(pending)
-        navRefreshTimers.set(
-          dir,
-          setTimeout(() => {
-            navRefreshTimers.delete(dir)
-            refreshScopeNav(dir)
-          }, NAV_REFRESH_DEBOUNCE_MS),
-        )
+        const busy = () => !!scopeNavRequests[dir]?.loading || navPending.has(`__refresh_${dir}`)
+        if (scopeResult?.refresh || busy()) scheduleNavRefresh(dir, busy, () => refreshScopeNav(dir))
       })
       onCleanup(unsub)
     })
@@ -995,20 +1007,31 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       return !server.scopes.list().some((s) => s.id === scope.id)
     }
 
+    createEffect(() => {
+      if (!scopeIndexLoaded()) return
+      const expanded = server.scopes
+        .list()
+        .filter((scope) => scope.expanded)
+        .map((scope) => scope.id)
+      untrack(() => {
+        for (const id of expanded) {
+          if (!navEntries[id] && !scopeNavRequests[id]) void loadScopeNav(id)
+        }
+      })
+    })
+
     onMount(() => {
       loadScopeIndex().then(() => {
         loadGlobalRecent()
         for (const category of ROOT_NAV_SECTION_KEYS) {
           loadRootNavSection(category)
         }
-        const projects = list()
-        const loaded = new Set<string>()
-        for (const project of projects) {
-          if (project.expanded) {
-            loadScopeNav(project.id)
-            loaded.add(project.id)
-          }
-        }
+        const loaded = new Set(
+          server.scopes
+            .list()
+            .filter((scope) => scope.expanded)
+            .map((scope) => scope.id),
+        )
         let count = 0
         for (const entry of scopeIndex()) {
           if (count >= 3) break
@@ -1326,6 +1349,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         unreadCompletionCount,
         loadScopeNav: (directory: string) => loadScopeNav(directory),
         navEntries: () => navEntries,
+        scopeRequestState: (id: string) => scopeNavRequests[id],
         navEntryForSession,
         scopeIndexLoaded,
         recentLoaded: () => recentRequest().loaded,
@@ -1395,6 +1419,15 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
         width: createMemo(() => effectiveSidebarWidth(store.sidebar)),
         resize(width: number) {
           setStore("sidebar", { width: clampSidebarWidth(width), resized: true })
+        },
+      },
+      conversation: {
+        width: createMemo(() => {
+          const width = store.conversation?.width
+          return typeof width === "number" && Number.isFinite(width) ? Math.max(480, width) : 800
+        }),
+        resize(width: number) {
+          if (Number.isFinite(width)) setStore("conversation", { width: Math.round(Math.max(480, width)) })
         },
       },
       review: {

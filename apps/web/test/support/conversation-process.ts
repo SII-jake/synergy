@@ -23,6 +23,8 @@ type Fixture = {
   reasoning(text: string, partID?: string): void
 
   fragments(count: number): void
+  documents(count: number, purpose?: "evidence" | "deliverable"): void
+  images(purpose: "evidence" | "deliverable" | "final" | "media"): void
   toolCase(
     tool: string,
     input: Record<string, unknown>,
@@ -98,6 +100,7 @@ export const fixtureServer = (entry: "index.mjs" | "index.jsx") =>
   createBrowserFixture({
     root: directory,
     entries: ["index.html", "resize.html", "keyed.html"],
+    localized: true,
     aliases: [
       { find: /^virtua\/solid$/, replacement: path.join(directory, `virtualizer-${entry}.ts`) },
       { find: "@/context/execution", replacement: path.join(directory, "execution.ts") },

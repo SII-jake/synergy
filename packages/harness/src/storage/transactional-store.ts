@@ -1,5 +1,6 @@
 import type { StorageEntry } from "./portable"
 import { createHash, randomUUID } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 import {
   NotFoundError,
   SessionPreparingError,
@@ -11,7 +12,7 @@ import {
 } from "./errors"
 import { ArtifactLocation } from "./artifact-location"
 import { RecordCodec, type BodyContainer, type RecordBody } from "./record-codec"
-import { measureStorageOperation } from "./measure"
+import { measureStorageOperation, recordStorageWrite } from "./measure"
 import { StorageQueue, withStorageQueueOptions, type StorageQueueOptions } from "./queue"
 import { Log } from "../util/log"
 import { observeStorageProgress } from "./progress"
@@ -521,6 +522,27 @@ export class StoreTransaction {
     return result
   }
 
+  async revisions(keys: string[][]): Promise<(bigint | undefined)[]> {
+    this.check()
+    await this.assertAdmitted(keys)
+    const result: (bigint | undefined)[] = []
+    for (let offset = 0; offset < keys.length; offset += 128) {
+      const batch = keys.slice(offset, offset + 128)
+      const rows = await this.connection.query<SqlRow>(
+        `SELECT key_id, key_text, revision FROM storage_records WHERE namespace = ? AND body IS NOT NULL AND key_id IN (${batch.map(() => "?").join(",")})`,
+        [this.namespace, ...batch.map((key) => keyParameter(this.keys, key))],
+      )
+      const index = new Map(rows.map((row) => [keyHex(row.key_id), row]))
+      for (const key of batch) {
+        const row = index.get(keyID(key))
+        if (row && row.key_text !== JSON.stringify(key))
+          throw new StorageIntegrityError("Logical key identity collision")
+        result.push(row ? BigInt(row.revision as bigint) : undefined)
+      }
+    }
+    return result
+  }
+
   async write<T>(key: string[], value: T, options: { expectedRevision?: bigint } = {}): Promise<void> {
     this.check(true)
     await this.assertAdmitted([key])
@@ -562,7 +584,7 @@ export class StoreTransaction {
       ])
       return { key, id, text, body, meta, bytes }
     })
-    for (let offset = 0; offset < prepared.length; ) {
+    for (let offset = 0; offset < prepared.length;) {
       let end = offset,
         bytes = 0
       while (end < prepared.length && end - offset < 64) {
@@ -644,10 +666,85 @@ export class StoreTransaction {
         `INSERT INTO storage_records(namespace, key_id, key_text, body, revision, kind, scope_id, session_id, message_id, order_key, updated) VALUES ${batch.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(",")} ON CONFLICT(namespace, key_id) DO UPDATE SET body = excluded.body, revision = excluded.revision, kind = excluded.kind, scope_id = excluded.scope_id, session_id = excluded.session_id, message_id = excluded.message_id, order_key = excluded.order_key, updated = excluded.updated`,
         values,
       )
+      for (const entry of batch)
+        recordStorageWrite(
+          entry.key,
+          typeof entry.body === "string" ? Buffer.byteLength(entry.body) : entry.body.byteLength,
+        )
     }
   }
 
-  private async put<T>(key: string[], value: T, options: { expectedRevision?: bigint } = {}): Promise<void> {
+  async rewriteEncodings(entries: Array<{ key: string[]; value: unknown; expected: unknown }>): Promise<void> {
+    this.check(true)
+    if (!entries.length) return
+    if (entries.length > 128 || new Set(entries.map(({ key }) => keyID(key))).size !== entries.length)
+      throw new StorageIntegrityError("Encoding maintenance requires at most 128 distinct records")
+    const prepared = entries.map((entry) => ({
+      ...entry,
+      id: keyParameter(this.keys, entry.key),
+      body: RecordCodec.encode(entry.value, this.bodies),
+    }))
+    if (
+      prepared.reduce(
+        (sum, entry) => sum + sqlParameterBytes([entry.body, entry.id, entry.id, entry.id]) + 32,
+        Buffer.byteLength(this.namespace),
+      ) >
+      1024 * 1024
+    )
+      throw new StorageIntegrityError("Encoding maintenance exceeds its parameter byte limit")
+    const keys = entries.map((entry) => entry.key)
+    await this.assertAdmitted(keys)
+    await this.mutationGuard?.(keys, false)
+    const owners = new Map(
+      keys
+        .filter((key) => key[0] === "sessions" && key.length >= 4)
+        .map((key) => [JSON.stringify(key.slice(0, 3)), [...key.slice(0, 3), "info"]]),
+    )
+    for (const owner of owners.values()) await this.assertNotDeleted(owner)
+    const rows = await this.connection.query<RecordRow>(
+      `SELECT key_text, body, revision FROM storage_records WHERE namespace = ? AND key_id IN (${prepared.map(() => "?").join(",")})`,
+      [this.namespace, ...prepared.map((entry) => entry.id)],
+    )
+    const previous = new Map(rows.map((row) => [row.key_text, row]))
+    const revisions = prepared.map((entry) => {
+      const row = previous.get(JSON.stringify(entry.key))
+      if (!row?.body || !isDeepStrictEqual(RecordCodec.decode(row.body), entry.expected))
+        throw new StorageConflictError("Storage evidence changed during encoding maintenance")
+      return BigInt(row.revision)
+    })
+    const changed = await this.connection.query(
+      `UPDATE storage_records SET body = CASE key_id ${prepared.map(() => "WHEN ? THEN ?").join(" ")} END WHERE namespace = ? AND key_id IN (${prepared.map(() => "?").join(",")}) AND revision = CASE key_id ${prepared.map(() => "WHEN ? THEN ?").join(" ")} END RETURNING key_id`,
+      [
+        ...prepared.flatMap((entry) => [entry.id, entry.body]),
+        this.namespace,
+        ...prepared.map((entry) => entry.id),
+        ...prepared.flatMap((entry, i) => [entry.id, revisions[i]]),
+      ],
+    )
+    if (changed.length !== entries.length)
+      throw new StorageConflictError("Storage revision changed during encoding maintenance")
+    for (const entry of prepared)
+      recordStorageWrite(
+        entry.key,
+        typeof entry.body === "string" ? Buffer.byteLength(entry.body) : entry.body.byteLength,
+        true,
+      )
+  }
+
+  async insertHistorical(key: string[], value: unknown, updated: number): Promise<void> {
+    this.check(true)
+    await this.assertAdmitted([key])
+    await this.mutationGuard?.([key], false)
+    if (key[0] === "sessions" && key.length >= 4) await this.assertNotDeleted([...key.slice(0, 3), "info"])
+    if (!Number.isFinite(updated)) throw new StorageIntegrityError("Invalid historical record time")
+    await this.put(key, value, { expectedRevision: 0n, updated })
+  }
+
+  private async put<T>(
+    key: string[],
+    value: T,
+    options: { expectedRevision?: bigint; updated?: number } = {},
+  ): Promise<void> {
     this.check(true)
     if (!key.length) throw new StorageIntegrityError("Cannot write the storage root")
     const previous = await this.row(key)
@@ -673,21 +770,27 @@ export class StoreTransaction {
       nodes,
     )
     const meta = metadata(key)
+    const body = RecordCodec.encode(value, this.bodies)
     await this.connection.query(
       "INSERT INTO storage_records(namespace, key_id, key_text, body, revision, kind, scope_id, session_id, message_id, order_key, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(namespace, key_id) DO UPDATE SET body = excluded.body, revision = excluded.revision, kind = excluded.kind, scope_id = excluded.scope_id, session_id = excluded.session_id, message_id = excluded.message_id, order_key = excluded.order_key, updated = excluded.updated",
       [
         this.namespace,
         keyParameter(this.keys, key),
         JSON.stringify(key),
-        RecordCodec.encode(value, this.bodies),
+        body,
         revision + 1n,
         meta.kind,
         meta.scope,
         meta.session,
         meta.message,
         meta.order,
-        Date.now(),
+        options.updated ?? Date.now(),
       ],
+    )
+    recordStorageWrite(
+      key,
+      typeof body === "string" ? Buffer.byteLength(body) : body.byteLength,
+      options.updated !== undefined,
     )
   }
 
@@ -776,28 +879,48 @@ export class StoreTransaction {
     return rows.map((row) => JSON.parse(row.key_text) as string[]).sort()
   }
 
+  private artifactSubtree(prefix: string[], after = "") {
+    const values: SqlValue[] = [this.namespace]
+    let condition = "namespace = ?"
+    if (after) {
+      condition += " AND key_text > ?"
+      values.push(after)
+    }
+    if (!prefix.length) return { condition, values }
+    const text = JSON.stringify(prefix)
+    if (this.backend === "sqlite") {
+      // Canonical JSON string-array keys continue only with ',' or ']' after
+      // the last segment. SQLite's BINARY primary key therefore covers exactly
+      // the descendants and root in this interval, without an owner-wide scan.
+      if (!after) {
+        condition += " AND key_text >= ?"
+        values.push(text.slice(0, -1) + ",")
+      }
+      condition += " AND key_text <= ?"
+      values.push(text)
+      return { condition, values }
+    }
+    const like = (text.slice(0, -1) + ",").replace(/[!%_]/g, (value) => "!" + value) + "%"
+    condition += " AND (key_text = ? OR key_text LIKE ? ESCAPE '!')"
+    values.push(text, like)
+    const ownerLength = ["sessions", "operations"].includes(prefix[0]) ? 3 : 1
+    if (prefix.length >= ownerLength) {
+      condition += " AND owner_key = ?"
+      values.push(JSON.stringify(prefix.slice(0, ownerLength)))
+    }
+    return { condition, values }
+  }
+
   async removeTree(prefix: string[]): Promise<void> {
     this.check(true)
     await this.assertAdmitted([prefix], true)
     await this.mutationGuard?.([prefix], true)
-    let artifactCondition = "namespace = ?"
-    const artifactValues: SqlValue[] = [this.namespace]
-    if (prefix.length) {
-      const text = JSON.stringify(prefix)
-      const like = (text.slice(0, -1) + ",").replace(/[!%_]/g, (value) => "!" + value) + "%"
-      artifactCondition += " AND (key_text = ? OR key_text LIKE ? ESCAPE '!')"
-      artifactValues.push(text, like)
-      const ownerLength = ["sessions", "operations"].includes(prefix[0]) ? 3 : 1
-      if (prefix.length >= ownerLength) {
-        artifactCondition += " AND owner_key = ?"
-        artifactValues.push(JSON.stringify(prefix.slice(0, ownerLength)))
-      }
-    }
+    const artifacts = this.artifactSubtree(prefix)
     await this.connection.query(
-      `INSERT INTO storage_artifact_gc(namespace, pack) SELECT namespace, pack FROM storage_artifacts WHERE ${artifactCondition} ON CONFLICT(namespace, pack) DO NOTHING`,
-      artifactValues,
+      `INSERT INTO storage_artifact_gc(namespace, pack) SELECT namespace, pack FROM storage_artifacts WHERE ${artifacts.condition} ON CONFLICT(namespace, pack) DO NOTHING`,
+      artifacts.values,
     )
-    await this.connection.query(`DELETE FROM storage_artifacts WHERE ${artifactCondition}`, artifactValues)
+    await this.connection.query(`DELETE FROM storage_artifacts WHERE ${artifacts.condition}`, artifacts.values)
     if (!prefix.length) {
       await this.connection.query(
         "UPDATE storage_records SET body = NULL, revision = revision + 1, updated = ? WHERE namespace = ? AND body IS NOT NULL",
@@ -898,23 +1021,15 @@ export class StoreTransaction {
     await this.assertAdmitted([prefix], true)
     await this.mutationGuard?.([prefix], true)
     if (!prefix.length) throw new StorageIntegrityError("Cannot prune the storage root")
-    const text = JSON.stringify(prefix)
-    const like = (text.slice(0, -1) + ",").replace(/[!%_]/g, (value) => "!" + value) + "%"
-    let artifactCondition = "namespace = ? AND (key_text = ? OR key_text LIKE ? ESCAPE '!')"
-    const artifactValues: SqlValue[] = [this.namespace, text, like]
-    const ownerLength = ["sessions", "operations"].includes(prefix[0]) ? 3 : 1
-    if (prefix.length >= ownerLength) {
-      artifactCondition += " AND owner_key = ?"
-      artifactValues.push(JSON.stringify(prefix.slice(0, ownerLength)))
-    }
+    const artifacts = this.artifactSubtree(prefix)
     await this.connection.query(
-      `INSERT INTO storage_artifact_gc(namespace, pack) SELECT namespace, pack FROM storage_artifacts WHERE ${artifactCondition} ON CONFLICT(namespace, pack) DO NOTHING`,
-      artifactValues,
+      `INSERT INTO storage_artifact_gc(namespace, pack) SELECT namespace, pack FROM storage_artifacts WHERE ${artifacts.condition} ON CONFLICT(namespace, pack) DO NOTHING`,
+      artifacts.values,
       options.maintenance ? { maintenance: "prune" } : undefined,
     )
     await this.connection.query(
-      `DELETE FROM storage_artifacts WHERE ${artifactCondition}`,
-      artifactValues,
+      `DELETE FROM storage_artifacts WHERE ${artifacts.condition}`,
+      artifacts.values,
       options.maintenance ? { maintenance: "prune" } : undefined,
     )
     const tree =
@@ -981,12 +1096,10 @@ export class StoreTransaction {
       records += Number(row?.count ?? 0)
       if (records > limits.records) return "records"
     }
-    const text = JSON.stringify(prefix)
-    const like = (text.slice(0, -1) + ",").replace(/[!%_]/g, (value) => "!" + value) + "%"
-    const ownerLength = ["sessions", "operations"].includes(prefix[0]) ? 3 : 1
+    const subtree = this.artifactSubtree(prefix)
     const artifacts = await this.connection.query(
-      "SELECT key_text FROM storage_artifacts WHERE namespace = ? AND owner_key = ? AND (key_text = ? OR key_text LIKE ? ESCAPE '!') LIMIT ?",
-      [this.namespace, JSON.stringify(prefix.slice(0, ownerLength)), text, like, limits.artifacts + 1],
+      `SELECT key_text FROM storage_artifacts WHERE ${subtree.condition} LIMIT ?`,
+      [...subtree.values, limits.artifacts + 1],
     )
     if (artifacts.length > limits.artifacts) return "artifacts"
   }
@@ -1250,24 +1363,12 @@ export class StoreTransaction {
   async *artifacts(prefix: string[] = []): AsyncGenerator<{ key: string[]; location: ArtifactLocation }> {
     this.check()
     await this.assertAdmitted([prefix], true)
-    const text = JSON.stringify(prefix)
-    const like = (text.slice(0, -1) + ",").replace(/[!%_]/g, (value) => "!" + value) + "%"
-    const condition = prefix.length ? " AND (key_text = ? OR key_text LIKE ? ESCAPE '!')" : ""
-    const ownerLength = ["sessions", "operations"].includes(prefix[0]) ? 3 : 1
-    const owner = prefix.length >= ownerLength ? " AND owner_key = ?" : ""
     let after = ""
     for (;;) {
+      const subtree = this.artifactSubtree(prefix, after)
       const rows = await this.connection.query(
-        "SELECT key_text, location FROM storage_artifacts WHERE namespace = ? AND key_text > ?" +
-          condition +
-          owner +
-          " ORDER BY key_text LIMIT 256",
-        [
-          this.namespace,
-          after,
-          ...(prefix.length ? [text, like] : []),
-          ...(owner ? [JSON.stringify(prefix.slice(0, ownerLength))] : []),
-        ],
+        `SELECT key_text, location FROM storage_artifacts WHERE ${subtree.condition} ORDER BY key_text LIMIT 256`,
+        subtree.values,
       )
       if (!rows.length) return
       for (const row of rows)
@@ -1663,6 +1764,14 @@ export class TransactionalStore {
 
   get sqliteFilename() {
     return this.options.backend === "sqlite" ? this.options.filename : undefined
+  }
+
+  async backupSqlite(filename: string): Promise<void> {
+    this.check()
+    if (this.options.readonly || !(this.driver instanceof SqliteDriver))
+      throw new StorageConflictError("SQLite backup requires a writable SQLite store")
+    const driver = this.driver
+    await this.writes.run(() => driver.backup(filename))
   }
 
   /**

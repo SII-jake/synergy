@@ -11,6 +11,8 @@ export namespace WorkspaceProtocol {
     .regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]*$/)
   export const Reference = z.object({ id: ID, workspaceID: ID, generation: z.number().int().positive() })
   export type Reference = z.infer<typeof Reference>
+  export const CheckpointFailure = z.object({ mount: Reference, failure: WorkspaceErrors.Failure })
+  export type CheckpointFailure = z.infer<typeof CheckpointFailure>
   export const Observation = z.object({ epoch: z.string().uuid(), version: z.number().int().nonnegative() })
   export type Observation = z.infer<typeof Observation>
   export const MountInput = Reference.extend({
@@ -70,6 +72,7 @@ export namespace WorkspaceProtocol {
     expectedVersion: z.string().nullable(),
     expectedEntryVersion: z.string().nullable().optional(),
     protectSensitive: z.boolean().optional(),
+    mode: z.number().int().min(0).max(0o777).optional(),
   })
   export type WriteInput = z.infer<typeof WriteInput>
   export const Change = z.discriminatedUnion("kind", [

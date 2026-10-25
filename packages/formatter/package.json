@@ -9,10 +9,11 @@
     "./config-schema": "./src/config-schema.ts",
     "./startup": "./src/startup.ts",
     "./component": "./src/component.ts",
-    "./http": "./src/http.ts"
+    "./http": "./src/http.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/formatter",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -21,7 +22,7 @@
   "dependencies": {
     "@ericsanchezok/synergy-harness": "workspace:*",
     "@ericsanchezok/synergy-local-runtime": "workspace:*",
-    "@hono/standard-validator": "^0.2.0",
+    "@hono/standard-validator": "0.4.0",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
     "remeda": "catalog:",
@@ -32,7 +33,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "catalog:",
     "typescript": "catalog:"
   },
   "peerDependencies": {
@@ -56,6 +56,20 @@
     "export": "formatter",
     "requires": {
       "local-runtime": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "formatter",
+          "owner": "formatter",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Formatter",
+          "description": "Provide formatter capabilities.",
+          "component": "formatter"
+        }
+      ]
     }
   }
 }

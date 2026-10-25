@@ -11,6 +11,8 @@ import { RolloutLifecycle } from "@ericsanchezok/synergy-harness/session/rollout
 import { RolloutLedger } from "@ericsanchezok/synergy-harness/session/rollout/ledger"
 import { SessionHistory } from "@ericsanchezok/synergy-harness/session/history"
 import { SessionProgress } from "@ericsanchezok/synergy-harness/session/progress"
+import { SessionRetry } from "@ericsanchezok/synergy-harness/session/retry"
+import { SessionResume } from "@ericsanchezok/synergy-harness/session/resume"
 import { SessionInputProgress } from "@ericsanchezok/synergy-harness/session/input-progress"
 import { MessageV2 } from "@ericsanchezok/synergy-harness/session/message-v2"
 import { Storage } from "@ericsanchezok/synergy-harness/storage/storage"
@@ -67,9 +69,17 @@ export async function submitInput(input: InvokeInput): Promise<SessionInbox.Inpu
     if (paused && !idleNoReply) await SessionManager.waitForIdle(input.sessionID)
     const session = await Session.get(input.sessionID)
     const canResume = idleNoReply || (await SessionExecutionOwners.allowsResume(session))
-    const newTask = !canResume && MessageV2.isHumanInput(input)
+    const newTask = !idleNoReply && MessageV2.isHumanInput(input) && (!canResume || paused?.reason === "failed")
     if (!canResume && !newTask) await SessionExecutionOwners.assertResume(session)
-    const rootID = paused && canResume ? await SessionInbox.latestRootID(input.sessionID) : undefined
+    const rolledBack = paused && (await SessionHistory.storedInfo(input.sessionID))?.rollback?.canUnrollback === true
+    const rootID =
+      paused &&
+      canResume &&
+      !newTask &&
+      !rolledBack &&
+      (await SessionProgress.pendingReplyFor({ scopeID: session.scope.id, sessionID: session.id }))
+        ? await SessionInbox.latestRootID(input.sessionID)
+        : undefined
     item = await SessionInbox.enqueueUser(
       input,
       idleNoReply
@@ -82,8 +92,8 @@ export async function submitInput(input: InvokeInput): Promise<SessionInbox.Inpu
     )
     runID = rootID
     if (!idleNoReply) {
-      if (newTask) await SessionLifecycle.clear(input.sessionID)
-      else await takeSessionBack(input.sessionID)
+      if (newTask) await SessionLifecycle.startNewTask(input.sessionID)
+      else await SessionLifecycle.resume(input.sessionID)
     }
   }
   if (idleNoReply) SessionManager.scheduleWake(item.sessionID, "durable-no-reply-input")
@@ -110,8 +120,8 @@ export async function retryInput(input: { sessionID: string; itemID: string }): 
     using control = await Lock.write(`session-control:${input.sessionID}`)
     if (await SessionLifecycle.snapshot(input.sessionID)) await SessionManager.waitForIdle(input.sessionID)
     item = await SessionInbox.rearm(input)
-    if (item.mode === "task") await SessionLifecycle.clear(input.sessionID)
-    else await takeSessionBack(input.sessionID)
+    if (item.mode === "task") await SessionLifecycle.startNewTask(input.sessionID)
+    else await SessionLifecycle.resume(input.sessionID)
   }
   scheduleInput(item, "user-input-retry")
   return item
@@ -121,16 +131,6 @@ export async function restoreInput(input: { sessionID: string; itemID: string })
   using control = await Lock.write(`session-control:${input.sessionID}`)
   const result = await SessionInbox.restore(input)
   if (result.restored && result.item.status !== "failed") scheduleInput(result.item, "user-input-restored")
-}
-
-async function takeSessionBack(sessionID: string): Promise<void> {
-  const session = await Session.get(sessionID)
-  if (session.paused) await SessionManager.waitForIdle(sessionID)
-  if (session.paused && !SessionManager.isRunning(sessionID)) {
-    const runID = await SessionInbox.latestRootID(sessionID)
-    if (runID) await RolloutLedger.resumeRun(RolloutLifecycle.owner(session), runID)
-  }
-  await SessionLifecycle.clear(sessionID)
 }
 
 export async function createSession(
@@ -261,36 +261,61 @@ export async function submitCommand(input: Parameters<typeof SessionInvoke.comma
   })
 }
 
-/**
- * Resume a session that stopped mid-work, from its breakpoint.
- *
- * The take-back is the shared `takeSessionBack` step. Continue is additionally
- * forced when the session really is holding an interrupted breakpoint: the
- * shared continuation gate requires a *terminal* assistant on the latest
- * reply-required root, while an interrupted turn is deliberately non-terminal,
- * so a plain request would find nothing to do.
- *
- * That force is conditional because it is precisely what lets Continue resume
- * work the gate cannot discover — and equally able to drive a session that has
- * nothing pending, which leaves the loop with no result to report and fails the
- * request. A session with no breakpoint takes the ordinary path instead, which
- * still consumes queued work and honestly reports that it handled nothing.
- * Continue is legal on a session that was never paused, so no take-back step
- * is treated as a precondition.
- */
+/** Admit a durable recovery request and wait for execution for in-process callers. */
 export async function continueSession(sessionID: string): Promise<boolean> {
-  let interrupted: boolean
+  const result = await SessionResume.request({ sessionID })
+  if (result.outcome === "accepted") await SessionManager.wake(sessionID)
+  return result.handled
+}
+
+export const resumeSession = SessionResume.request
+export const ContinueSessionInput = SessionResume.Input
+export const ContinueSessionResult = SessionResume.Result
+
+export const RetrySessionRequestInput = z.object({
+  sessionID: Identifier.schema("session"),
+  messageID: Identifier.schema("message"),
+})
+
+export async function retrySessionRequest(
+  input: z.infer<typeof RetrySessionRequestInput>,
+): Promise<{ handled: boolean }> {
+  const { sessionID, messageID } = input
   {
     using control = await Lock.write(`session-control:${sessionID}`)
-    await SessionExecutionOwners.assertResume(await Session.get(sessionID))
-    await takeSessionBack(sessionID)
+    const session = await Session.get(sessionID)
+    if (SessionManager.isRunning(sessionID)) return { handled: SessionRetry.now(sessionID, messageID) }
+    if (session.paused && session.paused.reason !== "failed") return { handled: false }
     const messages = await SessionHistory.modelMessages({ sessionID })
-    interrupted = SessionProgress.pendingReply(messages)
+    const latest = messages.at(-1)?.info
+    const root = messages.findLast((message) => message.info.role === "user" && message.info.isRoot)?.info
+    if (
+      !root ||
+      latest?.role !== "assistant" ||
+      latest.id !== messageID ||
+      latest.rootID !== root.id ||
+      !latest.error ||
+      !SessionRetry.retryable(latest.error)
+    )
+      return { handled: false }
+    if (await SessionInbox.hasRunnableItem(sessionID)) return { handled: false }
+    await SessionExecutionOwners.assertResume(session)
+    const delivery = await SessionInbox.deliverUnique({
+      sessionID,
+      deliveryKey: `retry:${messageID}`,
+      mode: "steer",
+      message: {
+        role: "user",
+        visible: false,
+        origin: { type: "user", detail: "retry" },
+        parts: [{ type: "text", text: "Retry the failed request and continue the current task." }],
+      },
+    })
+    if (!delivery.created) return { handled: false }
+    await RolloutLedger.resumeRun(RolloutLifecycle.owner(session), root.id)
+    await SessionLifecycle.clear(sessionID)
   }
-  return SessionDrive.request(sessionID, "user-continue", {
-    ...(interrupted ? { force: true } : {}),
-    waitForProcessing: true,
-  })
+  return { handled: await SessionDrive.request(sessionID, "user-retry") }
 }
 
 /**

@@ -2,13 +2,20 @@ import { describe, expect, test } from "bun:test"
 import { MigrationRegistry } from "@ericsanchezok/synergy-harness/migration/registry"
 import { afterAll as afterRuntimeTests } from "bun:test"
 import { testRuntime } from "../support/runtime"
-const runtime = await testRuntime({ desktop: true })
+const runtime = await testRuntime({ desktop: true, optIn: ["boss", "lattice"] })
 
 describe("MigrationRegistry", () => {
   test("registers all domains", () =>
     runtime.run(() => {
       const domainCount = MigrationRegistry.list().size
-      expect(domainCount).toBe(36)
+      expect(domainCount).toBe(37)
+      expect(MigrationRegistry.list().get("session")).toContainEqual(
+        expect.objectContaining({
+          domain: "rollout-journal",
+          execution: "maintenance",
+          scope: "derived",
+        }),
+      )
     }))
 
   test("has expected domain names", () =>
@@ -25,6 +32,7 @@ describe("MigrationRegistry", () => {
         "channel",
         "channel-clarus",
         "config",
+        "digital-twin",
         "environment",
         "holos",
         "installation",

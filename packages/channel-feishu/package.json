@@ -28,22 +28,23 @@
     "./config-schema": "./src/config-schema.ts",
     "./http": "./src/http.ts",
     "./script/svg-raster-runtime-assets": "./script/svg-raster-runtime-assets.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/channel-feishu",
     "test:ci": "bun ../testing/script/test-ci.ts",
     "test:coverage": "bun ../testing/script/coverage-run.ts"
   },
   "dependencies": {
-    "@clack/prompts": "1.0.0-alpha.1",
+    "@clack/prompts": "1.8.1",
     "@ericsanchezok/synergy-channels": "workspace:*",
     "@ericsanchezok/synergy-harness": "workspace:*",
     "@ericsanchezok/synergy-local-runtime": "workspace:*",
     "@ericsanchezok/synergy-util": "workspace:*",
-    "@larksuiteoapi/node-sdk": "1.71.1",
+    "@larksuiteoapi/node-sdk": "1.76.0",
     "@resvg/resvg-wasm": "2.6.2",
     "zod": "catalog:"
   },
@@ -52,7 +53,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -71,6 +71,20 @@
     },
     "packages": {
       "@ericsanchezok/synergy-channels": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "channel-feishu",
+          "owner": "channel-feishu",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Channel Feishu",
+          "description": "Provide channel feishu capabilities.",
+          "component": "channel-feishu"
+        }
+      ]
     }
   },
   "peerDependencies": {

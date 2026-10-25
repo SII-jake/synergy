@@ -1,3 +1,4 @@
+import { getToolIcon } from "../icons"
 import { TOOL_TITLE_DESC, TOOL_LABEL_DESC } from "../../tool-title-descriptors"
 import { useLingui } from "@lingui/solid"
 import { createMemo, For, Show } from "solid-js"
@@ -27,7 +28,7 @@ ToolRegistry.register({
       <BasicTool
         {...props}
         trigger={{
-          icon: "diff",
+          icon: getToolIcon(props.tool, props.input, props.metadata),
           title: TOOL_TITLE_DESC["apply_patch"],
           tags: outcome()
             ? [
@@ -57,15 +58,15 @@ ToolRegistry.register({
             <p class="break-words text-sm">{error()}</p>
           </Show>
           <div class="flex flex-col gap-4" data-component="patch-result">
-            <For each={sections().filter((section) => section.diff && section.observedPath)}>
+            <For each={sections().filter((section) => section.files.length)}>
               {(section) => (
                 <div class="flex flex-col gap-2" data-component="patch-section" data-state={section.state}>
                   <Show when={!resultOnly && section.error}>
                     <p class="break-words text-sm">{section.error}</p>
                   </Show>
-                  <Show when={section.diff && section.observedPath}>
-                    <ToolPatchPreview tool={props} path={section.observedPath!} patch={section.diff} />
-                  </Show>
+                  <For each={section.files}>
+                    {(file) => <ToolPatchPreview tool={props} path={file.file} patch={file.patch} />}
+                  </For>
                 </div>
               )}
             </For>
@@ -92,7 +93,7 @@ ToolRegistry.register({
       <BasicTool
         {...props}
         trigger={{
-          icon: "scan-document",
+          icon: getToolIcon(props.tool, props.input, props.metadata),
           title: TOOL_TITLE_DESC["file_search"],
           subtitle: props.input.query as string | undefined,
           tags:
@@ -122,7 +123,7 @@ ToolRegistry.register({
       <BasicTool
         {...props}
         trigger={{
-          icon: "pen-line",
+          icon: getToolIcon(props.tool, props.input, props.metadata),
           title: TOOL_TITLE_DESC["edit"],
           subtitlePath: (props.input.filePath as string | undefined) ?? undefined,
           changes: props.metadata.filediff as { additions: number; deletions: number } | undefined,
@@ -153,7 +154,7 @@ ToolRegistry.register({
       <BasicTool
         {...props}
         trigger={{
-          icon: "text-select",
+          icon: getToolIcon(props.tool, props.input, props.metadata),
           title: TOOL_TITLE_DESC["write"],
           subtitlePath: (props.input.filePath as string | undefined) ?? undefined,
         }}
@@ -176,7 +177,7 @@ ToolRegistry.register({
       <BasicTool
         {...props}
         trigger={{
-          icon: "pen-line",
+          icon: getToolIcon(props.tool, props.input, props.metadata),
           title: TOOL_TITLE_DESC["multiedit"],
           subtitlePath: (props.input.filePath as string | undefined) ?? undefined,
         }}

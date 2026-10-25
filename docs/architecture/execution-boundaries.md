@@ -6,6 +6,8 @@ The harness owns permission policy and the `SandboxHost` wrapper contract. The l
 
 Tools declare execution requirements separately from Workspace requirements. Bash selects its Session Environment before containment and may use the target's scratch directory without a Workspace. Executor sandbox preparation supplies the target's actual containment verdict; See [Environments](environments.md) for target lifetime and durable completion.
 
+An initialized tool may augment its static requirements through `resourceNeeds(args)`. Mixed actions such as resource presentation acquire a Workspace only for file targets. The same resolver selects resources before constructing the gate, so relative paths are classified against the actual captured root. File-bearing operations retain resolved-path permission requests; conditional admission cannot weaken a static requirement.
+
 ## Execution Pipeline
 
 Embedded hosts register ToolPolicySource before composition seals. Its requestPermission callback can own domain consent through the public permission protocol, using the resolved tool and caller identity. A false result preserves generic permission handling; a true result acknowledges completed domain consent. Callback failure or cancellation stops the call. Selection, execution authorization, capability gates and sandbox containment remain separate decisions.
@@ -59,6 +61,12 @@ The enforcement gate owns the security decision. A tool implementation can still
 Tool exposure is a context-budget decision, not an authorization decision. `search_tools` and `expand_tools` let an eligible agent discover or activate deferred tools, but the resolver still removes every tool denied by agent, session, user-tool, or workflow policy. Deferred MCP server groups are discoverable through the "Connected MCP groups" directory in the `expand_tools` description whenever the MCP defer threshold is active; the directory lists connected servers and their tool names so an agent can expand `mcp:<server>` directly. A direct model call to a deferred-but-authorized tool is auto-expanded and executed in the same turn (the runtime equivalent of calling `expand_tools` for that tool); auto-expansion changes visibility only, never grants authorization, and is disabled when `expand_tools` itself is denied.
 
 Tool exposure metadata can declare required `companions`. Discovery and resolution apply the same transitive rule to their authorized, available candidates: a missing, internal or filtered companion suppresses the dependent tool; a visible dependent exposes its eligible companions without exposing unrelated members of their groups. Cycles form one required family. Explicit expansion persists only the requested groups or tools, and a forced root contributes visibility only while that root remains active. Companion visibility is derived from those seeds and never changes permissions or invokes a tool.
+
+## MCP tool access
+
+The installed MCP component contributes `mcp__*: allow` in the base phase of Agent permission assembly. Every primary agent and subagent receives that default, including read, write and newly discovered MCP tools, without checking Agent identity, owner or role profile. Role templates allocate Synergy's own tools; MCP owns its shared access default. Explicit global and Agent configuration retain their existing precedence over component defaults. Session rules, per-call tool restrictions, host policy, connection availability and Workspace requirements still apply.
+
+MCP access does not make tools resident or authorize their effects. Discovery and expansion consume the resolved permissions; invocation still enters the common capability and approval pipeline under the effective control profile. Host-owned model-only calls retain their explicitly supplied tool sets, and compaction prohibits execution. See [the MCP default-access decision](../decisions/implemented/bug-fix/2026-10-23-share-mcp-default-access-across-agents.md).
 
 ## Secret Masking
 

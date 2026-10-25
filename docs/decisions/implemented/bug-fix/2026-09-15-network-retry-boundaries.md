@@ -20,6 +20,8 @@ Status: implemented
 
 具体审查证据、上游资料与范围边界见 [网络重试审查](../../../research/2026-09-15-network-retry-audit.md)。分类器、SDK 适配和共享退避旁保留采用标准与上游行为的来源。
 
+The probe lifetime described above is refined by [stream-progress provider recovery](2026-10-23-stream-progress-provider-recovery.md): meaningful output permits paced overlapping requests before the original stream completes, while its later failures remain observable. The classification, retry-budget, connection-isolation and tool-replay decisions remain applicable.
+
 ## Alternatives considered
 
 **只补 ETIMEOUT 或匹配 DeepSeek 域名。** 不能覆盖其他供应商、其他网站、多层包装和跨进程信息丢失，也无法解决误重试。
@@ -37,3 +39,5 @@ Status: implemented
 策略保持保守：带原因码的证书失败、无效域名、错误图截断和未知异常停止自动重试。有效 Retry-After 可长于默认退避上限；上层总预算或取消必须终止不再需要的等待。失败内容通过既有消息事件撤下，权威调用记录和计费保持完整，因此不需要新增消息字段或迁移历史。共享冷却只约束本实例的恢复流量；MCP 工具、令牌交换及其他写入继续遵守各自的重放策略。
 
 无原因码的证书校验措辞当时也被归入「停止自动重试」，随后由 [无法定因的网络失败分类](2026-09-19-indeterminate-network-failure-retry.md) 修正：这类失败没有证据支持「确定性配置错误」的判断，改为 `indeterminate` 类别并给予更窄的受限重试预算，带码的证书失败仍保持终止。
+
+The prior terminal treatment of `ENOTFOUND` is superseded by [ambiguous DNS lookup recovery](2026-10-20-retry-ambiguous-dns-lookups.md). This only changes admission for that ambiguous lookup code; the shared ownership, definitive-error precedence, cancellation and tool-replay boundaries above remain authoritative.

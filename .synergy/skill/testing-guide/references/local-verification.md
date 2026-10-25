@@ -3,17 +3,21 @@
 Read only sections relevant to the current change. Search the headings and domain terms before loading unrelated cases.
 
 - [Local Performance Experiments](#local-performance-experiments)
-- [Run Core Suites Through the Orchestrators](#run-core-suites-through-the-orchestrators)
+- [Run Harness Suites Through the Orchestrators](#run-harness-suites-through-the-orchestrators)
 - [Run Narrow to Broad](#run-narrow-to-broad)
 - [Diagnose Failures](#diagnose-failures)
 
 ## Local Performance Experiments
+
+For retained string previews, verify backing-storage release rather than only output length. Use fresh Bun subprocesses with bounded synthetic Latin and two-byte input, synchronous full collection and previews kept live across the measurement. Preserve whitespace and UTF-16 truncation behavior separately, including unpaired surrogates. Keep heap probes in test fixtures or private experiments, never production handlers; an immediate sample after asynchronous `Bun.gc(false)` does not establish completed collection. A small reproduction identifies a retention mechanism, not its share of a live process's memory.
 
 For startup and historical navigation, make work bounds the primary CI gate: forbid unrelated-owner reads and implicit complete execution snapshots, verify SQL plans as well as returned page sizes, and bound canonical header hydration by the requested messages. Shared CI runners use generous hang/deadline guards; never turn one developer machine’s latency into a tight CI threshold. Record process startup, usable composer, readable historical text, new input admission and worktree readiness separately. A health response, mounted turn container or loading animation is not application readiness. Keep model delay separate, retain failed samples, and report process-cold versus warm runs without claiming the operating-system cache was cold.
 
 For installed-history acceptance, make a consistent independent data copy, relocate copied project/worktree bindings, use the local model fixture from `apps/web/test/fixtures/workbench/provider.ts`, and run `bun apps/web/test/fixtures/history/verify.ts <isolated-home> <loopback-server-origin> <private-manifest.json>`. The manifest supplies `sessions` (at least two `{id, scopeID}` targets), `projectScopeID`, the copied `projectDirectory`, and optional `timeoutMs` (default 60000). It must reference copied data and Git repositories only. The verifier measures readable text plus editable input, back/forward navigation, new input and worktree admission, rejects implicit complete execution summaries and HTTP server failures, and retains failed reports under the isolated home. Measure managed process launch separately; this verifier connects to an already running server. Keep private manifests, screenshots and reports out of commits.
 
 For file-view acceptance, alternate public tools, history/undo, file services and actual formatter/LSP/plugin processes against the same bytes. Language fixtures must verify delivered text against their own filesystem; fixed diagnostic strings cannot establish target consistency. Hold a process callback at an observable barrier, edit old and new targets externally, switch the Session binding, and verify both physical files after the callback settles.
+
+For multi-Workspace checkpoint changes, gate capture after index admission to prove real overlap and retain same-index, lifecycle-exclusion, queued-maintenance, failure-drain and identical-root reference regressions. Compare baseline and candidate in sequential isolated server processes against one frozen directory corpus; keep first-use and warm samples separate, validate Workspace-qualified checkpoint hashes and count incomplete captures. Measure pause request acceptance separately from execution drainage, Undo and the next provider admission. Use equivalent source layouts, alternate version order and record host load, memory pressure and swap alongside process CPU and RSS; retain unstable rounds rather than selecting only favorable samples. Place native fixture directories outside any active Workspace ancestor so lifecycle operations do not measure unrelated resource contention. A deterministic provider substitutes inference only; do not report it as live-model or Desktop acceptance. Keep raw fixtures private and record source, corpus and environment identities with resource costs.
 
 For startup-to-conversation acceptance, test fresh, historical and large homes through durable input admission, canonical publication and model completion on the same fixture. Include multi-turn recall, duplicate admission, retry after pause, terminal historical roots and repeated Runtime restarts. Record the fixture's node, record, owner and artifact distributions; a large unrelated namespace proves cleanup scaling but does not establish retention owner-enumeration capacity. Keep machine-dependent timing thresholds in local reports, with correctness and recovery invariants in CI.
 
@@ -27,7 +31,9 @@ Use the [benchmark workspace](../../../../benchmark/README.md) for model-backed 
 
 For concurrent-session performance changes, use the [production performance fixtures](../../../../apps/web/test/performance/README.md). Establish behavioral bounds before timing: one file-status request per Workspace generation, no hidden-consumer refresh, a finite owner-scoped execution revision cut, owner-only gap repair, root-only context headers, shared cancellation and one-second progress/depth aggregation. Compare baseline and candidate on the same device sequentially, counting work by affected category instead of reapplying a past percentage target. Separate real deterministic-model execution from synthetic stream throughput; report admitted, active and queued tasks and pressure limits. Preserve six Session residents and eight panel residents. A cold navigation is ready only when target body text is readable and its composer accepts input; verify drafts, scroll, selection and disclosure across warm switches and reconnects. Retain failed panel continuity reports even when both revisions fail.
 
-## Run Core Suites Through the Orchestrators
+For Rollout transport/storage diagnostics, run `bun packages/harness/script/benchmark-rollout.ts` with `SYNERGY_BENCH_CONCURRENCY=8` or `16`; `SYNERGY_BENCH_CHUNKS` controls stream length. It owns a disposable Home unless `SYNERGY_BENCH_FIXTURE_HOME` names a consistent private copy with a `.synergy-performance-fixture` marker. `SYNERGY_BENCH_SOURCE` selects the measured checkout, including its independently installed dependencies. Run revisions sequentially on identical copies. This harness leaves historical execution inert and verifies retained bytes, sampled historical replay, cancellation and failures; its loopback health endpoint is not product readiness. Report record mutations, SQL transaction attempts, archive blocks, projected frames and retained encoding bytes separately. Keep copied-data measurements out of CI and use the production browser fixture for rendered readiness.
+
+## Run Harness Suites Through the Orchestrators
 
 Do not pass `--no-orphans` to a test batch or inherit `BUN_FEATURE_FLAG_NO_ORPHANS` into its environment. Bun propagates this watchdog through nested Bun processes, killing intentionally detached work and recovery supervisors before their owning implementation can settle them. Keep explicit fixture cleanup and process-drain assertions; a runner's automatic kill is not evidence that product ownership worked. The shared runner's detached-process regression verifies the interval after launcher exit and before the fixture releases its worker.
 
@@ -46,7 +52,7 @@ bun run test:coverage
 
 ## Run Narrow to Broad
 
-Core runtime commands run from `packages/harness`:
+Harness runtime commands run from `packages/harness`:
 
 ```bash
 bun test test/<domain>/<file>.test.ts
@@ -97,6 +103,10 @@ Coverage has a floor. `bun run coverage:check` enforces per-package line/functio
 Use [Development reference](../../../../docs/reference/development.md) and [Open-source quality](../../../../docs/operations/open-source-quality.md) for current command ownership. Do not invent a root `bun test`; the root script intentionally rejects that ambiguous command.
 
 ## Diagnose Failures
+
+When a timeout is classified as domain state, hold real storage admission beyond that timeout and verify both absent and already-completed owner records. Queue pressure must not manufacture preparation, missing state or a successful pause clear. Keep storage errors observable, and test that a new input cannot inherit an earlier root's terminal result.
+
+Before injecting telemetry acknowledgement loss, force-flush and acknowledge the accepted prefix, including young aggregated gauges. Advance deferred publication explicitly to cover the boundary without sleeps; retain exact uncertain counts and committed versus uncommitted recovery assertions.
 
 1. Re-run the narrow test alone and capture the first causal failure.
 2. Check isolation leaks, stale generated files, timeouts, open handles, environment restoration, ordering, and platform assumptions.

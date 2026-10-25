@@ -37,24 +37,25 @@
     "./reload": "./src/reload.ts",
     "./script/holos-cli-assets": "./script/holos-cli-assets.ts",
     "./startup-status": "./src/startup-status.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/holos",
     "test:ci": "bun ../testing/script/test-ci.ts",
     "test:coverage": "bun ../testing/script/coverage-run.ts"
   },
   "dependencies": {
-    "@clack/prompts": "1.0.0-alpha.1",
+    "@clack/prompts": "1.8.1",
     "@ericsanchezok/synergy-harness": "workspace:*",
     "@ericsanchezok/synergy-local-runtime": "workspace:*",
     "@ericsanchezok/synergy-util": "workspace:*",
     "@sii-holos/holos-cli": "0.1.1",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
-    "open": "10.1.2",
+    "open": "11.0.4",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -62,7 +63,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -78,6 +78,20 @@
     "export": "holos",
     "requires": {
       "local-runtime": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "holos",
+          "owner": "holos",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Holos",
+          "description": "Provide holos capabilities.",
+          "component": "holos"
+        }
+      ]
     }
   },
   "peerDependencies": {

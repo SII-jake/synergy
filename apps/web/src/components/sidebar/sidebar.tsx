@@ -11,6 +11,7 @@ import { shouldOpenProjectDisclosure } from "./project-disclosure"
 import { Spinner } from "@ericsanchezok/synergy-ui/spinner"
 import { A, useLocation, useNavigate, useParams } from "@solidjs/router"
 import { useLayout } from "@/context/layout"
+import type { NavRequestState } from "@/context/layout/nav-request"
 import { useGlobalSync } from "@/context/global-sync"
 import { useGlobalSDK } from "@/context/global-sdk"
 import { useDialog } from "@ericsanchezok/synergy-ui/context/dialog"
@@ -27,6 +28,7 @@ import { BRAND_ASSETS, brandAssetPath, holosLogoPath } from "@/utils/brand-asset
 import { base64Encode } from "@ericsanchezok/synergy-util/encode"
 import { getScopeLabel } from "@/utils/scope"
 import { useHolos } from "@/context/holos"
+import { accountAgentID, resolveAccountIdentity, type AccountIdentityLabels } from "@/components/holos/account-identity"
 import { DialogScopeEdit } from "@/components/dialog/dialog-scope-edit"
 import { useConfirm } from "@/components/dialog/confirm-dialog"
 import { archiveProjectConfirm } from "@/components/dialog/confirm-copy"
@@ -938,6 +940,7 @@ export function Sidebar(props: SidebarProps) {
                                     currentDirectory={currentDirectory()}
                                     isSupplemental={(scope) => layout.scopes.isSupplemental(scope)}
                                     navLoaded={(scope) => !!layout.nav.navEntries()[scope.id]}
+                                    navRequest={(scope) => layout.nav.scopeRequestState(scope.id)}
                                     projectNavEntries={(scope) => filterEntries(layout.nav.projectNavEntries(scope))}
                                     hasMoreForProject={hasMoreForProject}
                                     managedProject={project.managedProject}
@@ -1030,6 +1033,7 @@ export function Sidebar(props: SidebarProps) {
                             currentDirectory={currentDirectory()}
                             isSupplemental={(scope) => layout.scopes.isSupplemental(scope)}
                             navLoaded={(scope) => !!layout.nav.navEntries()[scope.id]}
+                            navRequest={(scope) => layout.nav.scopeRequestState(scope.id)}
                             projectNavEntries={(scope) => filterEntries(layout.nav.projectNavEntries(scope))}
                             hasMoreForProject={hasMoreForProject}
                             onProjectToggle={handleProjectToggle}
@@ -1105,6 +1109,7 @@ function SidebarProjectGroup(props: {
   currentDirectory?: string
   isSupplemental: (scope: LocalScope) => boolean
   navLoaded: (scope: LocalScope) => boolean
+  navRequest: (scope: LocalScope) => NavRequestState | undefined
   projectNavEntries: (scope: LocalScope) => NavEntry[]
   hasMoreForProject: (scope: LocalScope) => boolean
   managedProject?: NonNullable<ScopeNavEntry["managedProject"]>
@@ -1121,6 +1126,7 @@ function SidebarProjectGroup(props: {
   _: ReturnType<typeof useLingui>["_"]
 }) {
   const [menuOpen, setMenuOpen] = createSignal(false)
+  let toggle: HTMLButtonElement | undefined
   const isSupplemental = createMemo(() => {
     const scope = props.scope()
     return scope ? props.isSupplemental(scope) : false
@@ -1129,14 +1135,19 @@ function SidebarProjectGroup(props: {
     const scope = props.scope()
     return scope ? props.navLoaded(scope) : false
   })
+  const navRequest = createMemo(() => {
+    const scope = props.scope()
+    return scope ? props.navRequest(scope) : undefined
+  })
   const disclosureOpen = createMemo(() =>
     shouldOpenProjectDisclosure({
       expanded: !!props.scope()?.expanded,
       isSupplemental: isSupplemental(),
       navLoaded: navLoaded(),
+      navError: navRequest()?.error,
     }),
   )
-  const sessionsLoading = createMemo(() => !!props.scope()?.expanded && !isSupplemental() && !navLoaded())
+  const sessionsLoading = createMemo(() => !!props.scope()?.expanded && !!navRequest()?.loading && !navLoaded())
   const entries = createMemo(() => {
     const scope = props.scope()
     return scope ? props.projectNavEntries(scope) : []
@@ -1166,6 +1177,7 @@ function SidebarProjectGroup(props: {
           <button
             type="button"
             class="sb-project-chevron-btn"
+            ref={toggle}
             aria-label={props.scope()?.expanded ? props._(sidebar.collapseProject) : props._(sidebar.expandProject)}
             aria-expanded={props.scope()?.expanded}
             aria-busy={sessionsLoading() || undefined}
@@ -1261,78 +1273,48 @@ function SidebarProjectGroup(props: {
         </div>
 
         <SidebarDisclosure open={disclosureOpen()}>
-          <Show
-            when={!isSupplemental()}
-            fallback={
-              <Show
-                when={navLoaded()}
-                fallback={
-                  <div class="sb-sessions">
-                    <button
-                      type="button"
-                      class="sb-load-more-btn"
-                      onClick={() => {
-                        const scope = props.scope()
-                        if (scope) props.onLoadScopeNav(scope)
-                      }}
-                    >
-                      {props._(sidebar.loadSessions)}
-                    </button>
-                  </div>
-                }
-              >
-                <GroupedSessionList
-                  entries={entries()}
-                  scope={props.scope()}
-                  activeID={props.activeID}
-                  managedProject={props.managedProject}
-                  onSessionClick={(entry) => {
-                    const scope = props.scope()
-                    if (scope) props.onSessionClick(scope, entry)
-                  }}
-                />
-                <Show when={props.scope() && props.hasMoreForProject(props.scope()!)}>
-                  <div class="sb-sessions">
-                    <button
-                      type="button"
-                      class="sb-load-more-btn"
-                      onClick={() => {
-                        const scope = props.scope()
-                        if (scope) props.onLoadMore(scope)
-                      }}
-                    >
-                      {props._(sidebar.loadMore)}
-                    </button>
-                  </div>
-                </Show>
-              </Show>
-            }
-          >
-            <Show when={navLoaded()}>
-              <GroupedSessionList
-                entries={entries()}
-                scope={props.scope()}
-                activeID={props.activeID}
-                managedProject={props.managedProject}
-                onSessionClick={(entry) => {
+          <Show when={!navLoaded() && (isSupplemental() || navRequest()?.error)}>
+            <div class="sb-sessions">
+              <button
+                type="button"
+                class="sb-load-more-btn"
+                disabled={sessionsLoading()}
+                onClick={() => {
                   const scope = props.scope()
-                  if (scope) props.onSessionClick(scope, entry)
+                  if (scope) {
+                    toggle?.focus()
+                    props.onLoadScopeNav(scope)
+                  }
                 }}
-              />
-              <Show when={props.scope() && props.hasMoreForProject(props.scope()!)}>
-                <div class="sb-sessions">
-                  <button
-                    type="button"
-                    class="sb-load-more-btn"
-                    onClick={() => {
-                      const scope = props.scope()
-                      if (scope) props.onLoadMore(scope)
-                    }}
-                  >
-                    {props._(sidebar.loadMore)}
-                  </button>
-                </div>
-              </Show>
+              >
+                {props._(navRequest()?.error ? sidebar.retryNavigation : sidebar.loadSessions)}
+              </button>
+            </div>
+          </Show>
+          <Show when={navLoaded()}>
+            <GroupedSessionList
+              entries={entries()}
+              scope={props.scope()}
+              activeID={props.activeID}
+              managedProject={props.managedProject}
+              onSessionClick={(entry) => {
+                const scope = props.scope()
+                if (scope) props.onSessionClick(scope, entry)
+              }}
+            />
+            <Show when={props.scope() && props.hasMoreForProject(props.scope()!)}>
+              <div class="sb-sessions">
+                <button
+                  type="button"
+                  class="sb-load-more-btn"
+                  onClick={() => {
+                    const scope = props.scope()
+                    if (scope) props.onLoadMore(scope)
+                  }}
+                >
+                  {props._(sidebar.loadMore)}
+                </button>
+              </div>
             </Show>
           </Show>
         </SidebarDisclosure>
@@ -1590,39 +1572,37 @@ function SidebarAgentHub(props: { isExpanded: boolean; globalSDK: ReturnType<typ
   const [holosStatusOpen, setHolosStatusOpen] = createSignal(false)
 
   const hasHolos = () => props.globalSDK.capabilities.has("holos")
-  const avatarSrc = () =>
-    (hasHolos() && holos.state.social.profile?.avatarUrl) || brandAssetPath(BRAND_ASSETS.synergy.productIcon)
-  const activeAgentId = () => holos.state.identity.activeAccount?.agentId ?? holos.state.identity.agentId ?? undefined
+  const accountLabels = (): AccountIdentityLabels => ({
+    product: _({ id: "brand.workbench.synergy", message: "Synergy workspace" }),
+    holosAccount: _({ id: "sidebar.account.holos", message: "HOLOS account" }),
+    loading: _(sidebar.loadingIdentity),
+    signedOut: _({ id: "sidebar.account.signedOut", message: "Not signed in · local workspace" }),
+    profileUnavailable: _(sidebar.profileUnavailable),
+    connectedToHolos: _(sidebar.connectedToHolos),
+    connecting: _(sidebar.connecting),
+    failed: _(sidebar.connectionFailed),
+    disconnected: _(sidebar.disconnected),
+    disabled: _(sidebar.disabled),
+    unavailable: _(sidebar.notAvailable),
+  })
+  // The name, description and tone come from the shared derivation so this
+  // surface and the mobile drawer cannot disagree about one identity, and the
+  // labels are translated inside the accessor rather than at mount so a locale
+  // switch recomputes the account row with the rest of the surface.
+  const account = () =>
+    resolveAccountIdentity({
+      hasHolos: hasHolos(),
+      loaded: holos.loaded,
+      state: holos.state,
+      labels: accountLabels(),
+    })
+  const avatarSrc = () => account().avatarUrl || brandAssetPath(BRAND_ASSETS.synergy.productIcon)
+  const activeAgentId = () => accountAgentID(holos.state)
   const activeAgentShortID = () => activeAgentId()?.slice(0, 8)
 
-  const displayName = () => {
-    if (!hasHolos()) return "Synergy"
-    if (!holos.loaded) return "HOLOS"
-    const profileName = holos.state.social.profile?.name
-    if (holos.state.identity.loggedIn && profileName) return profileName
-    if (holos.state.identity.loggedIn && activeAgentShortID()) return `Agent ${activeAgentShortID()}`
-    return _({ id: "sidebar.account.holos", message: "HOLOS account" })
-  }
-
-  const displayDescription = () => {
-    if (!hasHolos()) return _({ id: "brand.workbench.synergy", message: "Synergy workspace" })
-    if (!holos.loaded) return _(sidebar.loadingIdentity)
-    if (!holos.state.identity.loggedIn)
-      return _({ id: "sidebar.account.signedOut", message: "Not signed in · local workspace" })
-    if (holos.state.social.profileError) return _(sidebar.profileUnavailable)
-    const description = holos.state.social.profile?.description?.trim()
-    if (description) return description
-    return holos.state.connection.status === "connected" ? _(sidebar.connectedToHolos) : holosMenuRightLabel()
-  }
-
-  const connectionTone = () => {
-    if (!holos.loaded || !holos.state.identity.loggedIn) return "muted" as const
-    if (holos.state.connection.status === "connected") return "success" as const
-    if (holos.state.connection.status === "connecting") return "active" as const
-    if (holos.state.connection.status === "failed" || holos.state.connection.status === "disconnected")
-      return "danger" as const
-    return "muted" as const
-  }
+  const displayName = () => account().name
+  const displayDescription = () => account().description
+  const connectionTone = () => account().tone
 
   const handleEscape = (e: KeyboardEvent) => {
     if (e.key === "Escape") setMenuOpen(false)

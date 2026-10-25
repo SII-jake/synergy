@@ -8,10 +8,11 @@
     "./tools": "./src/tools.ts",
     "./routes/computer-route": "./src/routes/computer-route.ts",
     "./component": "./src/component.ts",
-    "./http": "./src/http.ts"
+    "./http": "./src/http.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/computer-runtime",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -20,7 +21,7 @@
   "dependencies": {
     "@ericsanchezok/synergy-computer-protocol": "workspace:*",
     "@ericsanchezok/synergy-harness": "workspace:*",
-    "@hono/standard-validator": "^0.2.0",
+    "@hono/standard-validator": "0.4.0",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
     "zod": "catalog:"
@@ -30,7 +31,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "peerDependencies": {
@@ -54,6 +54,20 @@
     "export": "computer",
     "requires": {
       "local-runtime": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "computer",
+          "owner": "computer-runtime",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Computer",
+          "description": "Provide computer capabilities.",
+          "component": "computer-runtime"
+        }
+      ]
     }
   }
 }

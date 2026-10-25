@@ -72,6 +72,9 @@ const CortexDelegationInfoInner = z.object({
   parentSessionID: z.string(),
   parentMessageID: z.string(),
   description: z.string(),
+  prompt: z.string().optional(),
+  category: z.string().optional(),
+  dagNodeId: z.string().optional(),
   agent: z.string(),
   executionRole: z.enum(["primary", "delegated_subagent"]).optional(),
   startedAt: z.number(),
@@ -99,6 +102,17 @@ const CortexDelegationInfoInner = z.object({
 
 export const CortexDelegationInfo = CortexDelegationInfoInner.meta({ ref: "SessionCortexDelegation" })
 export type CortexDelegationInfo = z.infer<typeof CortexDelegationInfoInner>
+
+export const CortexDelegationSummary = CortexDelegationInfoInner.omit({
+  prompt: true,
+  error: true,
+  tools: true,
+  outputConfig: true,
+  output: true,
+  owner: true,
+})
+  .extend({ usage: CortexTypes.TaskUsage.omit({ accounting: true }).optional() })
+  .meta({ ref: "SessionCortexDelegationSummary" })
 
 const ControlProfileId = z.enum(["guarded", "autonomous", "full_access"])
 
@@ -143,6 +157,17 @@ export const PausedInfo = z
   .meta({ ref: "SessionPaused" })
 export type PausedInfo = z.infer<typeof PausedInfo>
 
+export const ResumeInfo = z.object({
+  requestID: z.string(),
+  rootID: z.string().optional(),
+  itemID: z.string(),
+  messageID: z.string(),
+  pausedSince: z.number().optional(),
+  created: z.number(),
+  state: z.enum(["queued", "consumed", "cancelled"]),
+})
+export type ResumeInfo = z.infer<typeof ResumeInfo>
+
 export const Activity = z
   .object({
     phase: z.enum([
@@ -174,6 +199,18 @@ export const Activity = z
   .meta({ ref: "SessionActivity" })
 export type Activity = z.infer<typeof Activity>
 
+const RetryInfo = z.object({
+  rootID: z.string(),
+  messageID: z.string(),
+  phase: z.enum(["waiting", "waiting_provider", "connecting"]),
+  attempt: z.number(),
+  message: z.string(),
+  error: z.string(),
+  startedAt: z.number(),
+  next: z.number().optional(),
+  canRetry: z.boolean(),
+})
+
 export const WorkingInfo = z
   .union([
     z.object({
@@ -181,12 +218,7 @@ export const WorkingInfo = z
       description: z.string().optional(),
       activity: Activity.optional(),
     }),
-    z.object({
-      status: z.literal("retry"),
-      attempt: z.number(),
-      message: z.string(),
-      next: z.number(),
-    }),
+    RetryInfo.extend({ status: z.literal("retry") }),
     z.object({
       status: z.literal("paused"),
       reason: PausedReason,
@@ -214,22 +246,23 @@ export const CompletionNotice = z
   .meta({ ref: "SessionCompletionNotice" })
 export type CompletionNotice = z.infer<typeof CompletionNotice>
 
-const BaseInfo = z.preprocess(
-  (data: any) => {
-    if (data && typeof data === "object") {
-      if (data.projectID && !data.scopeID) {
-        data.scopeID = data.projectID
-        delete data.projectID
-      }
-      if (data.completionNotice && typeof data.completionNotice === "object") {
-        const notice = data.completionNotice as Record<string, unknown>
-        if (notice.unreadCount === undefined) {
-          notice.unreadCount = notice.unread === true && notice.silent !== true ? 1 : 0
-        }
+const BaseInfoInput = z.transform((data: any) => {
+  if (data && typeof data === "object") {
+    if (data.projectID && !data.scopeID) {
+      data.scopeID = data.projectID
+      delete data.projectID
+    }
+    if (data.completionNotice && typeof data.completionNotice === "object") {
+      const notice = data.completionNotice as Record<string, unknown>
+      if (notice.unreadCount === undefined) {
+        notice.unreadCount = notice.unread === true && notice.silent !== true ? 1 : 0
       }
     }
-    return data
-  },
+  }
+  return data
+})
+
+const BaseInfo = BaseInfoInput.pipe(
   z.object({
     id: Identifier.schema("session"),
     scope: ScopeField,
@@ -289,6 +322,7 @@ const BaseInfo = z.preprocess(
     modelSelection: ModelSelection.State.optional(),
     agentOverride: z.string().optional().describe("Per-session agent override set by session control"),
     paused: PausedInfo.optional(),
+    resume: ResumeInfo.optional(),
     interaction: SessionInteraction.Info.optional(),
     lastExchange: z
       .object({
@@ -317,7 +351,7 @@ const BaseInfo = z.preprocess(
 
 export const Info = z
   .preprocess(
-    (input) => SessionSchemaRegistry.projectInput(BaseInfo.in.parse(input)),
+    (input) => SessionSchemaRegistry.projectInput(BaseInfoInput.parse(input)),
     SessionSchemaRegistry.compose(BaseInfo.out),
   )
   .meta({ ref: "Session" })
@@ -331,19 +365,14 @@ export function independentExecutionInfo(input: Info): Info {
   ) as Info
 }
 
-export const PersistedInfo = BaseInfo.in.pipe(BaseInfo.out.omit({ workflow: true }).passthrough())
+export const PersistedInfo = BaseInfoInput.pipe(BaseInfo.out.omit({ workflow: true }).passthrough())
 export type PersistedInfo = z.infer<typeof PersistedInfo>
 export const StatusInfo = z
   .union([
     z.object({
       type: z.literal("idle"),
     }),
-    z.object({
-      type: z.literal("retry"),
-      attempt: z.number(),
-      message: z.string(),
-      next: z.number(),
-    }),
+    RetryInfo.extend({ type: z.literal("retry") }),
     z.object({
       type: z.literal("busy"),
       description: z.string().optional(),

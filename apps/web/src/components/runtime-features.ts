@@ -3,6 +3,7 @@ const requirements: Record<
   Readonly<Record<string, string>>
 > = {
   settings: {
+    "digital-twin": "digital-twin",
     browser: "browser",
     account: "holos",
     github: "github",
@@ -22,13 +23,14 @@ const requirements: Record<
   },
   navigation: {
     agenda: "agenda",
-    kanban: "workbench",
+    kanban: "kanban",
     library: "library",
     performance: "workbench",
     plugins: "plugin-host",
   },
   panel: {
     context: "workbench",
+    trajectory: "workbench",
     notes: "note",
     lattice: "lattice",
     boss: "boss",

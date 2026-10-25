@@ -1,3 +1,4 @@
+import { componentFeatures } from "./features"
 import { BusEvent } from "@ericsanchezok/synergy-harness/bus/bus-event"
 import { Vcs } from "./project/vcs"
 import { Ide } from "./project/ide"
@@ -14,10 +15,13 @@ import { registerProjectSessionHealth } from "./project/session-health"
 import { registerConfig } from "./config-schema"
 import { Usage } from "@ericsanchezok/synergy-harness/usage"
 import { ExecutionService } from "./execution/service"
+import { WorkbenchPresentation } from "./presentation/service"
+import { registerPresentationTools } from "./presentation/tools"
 
 export function workbench(): RuntimeComponent {
   return {
     id: "workbench",
+    features: componentFeatures,
     apiVersion: 1,
     version,
     requires: { "local-runtime": version },
@@ -26,14 +30,18 @@ export function workbench(): RuntimeComponent {
       let dispose: (() => void) | undefined
       let stopUsage: (() => Promise<void>) | undefined
       let stopExecution: (() => void) | undefined
+      let stopPresentation: (() => void) | undefined
       return {
         resident: {
           async start() {
             dispose = PushBridge.init()
             stopUsage = Usage.service()
             stopExecution = ExecutionService.init()
+            stopPresentation = WorkbenchPresentation.init()
           },
           async stop() {
+            stopPresentation?.()
+            stopPresentation = undefined
             await stopUsage?.()
             stopExecution?.()
             stopUsage = undefined
@@ -51,11 +59,13 @@ export function workbench(): RuntimeComponent {
         ...Object.values(Ide.Event),
         ReviewState.Updated,
         ExecutionSchema.Updated,
+        ExecutionSchema.ProjectionUpdated,
       )
       registerConfig()
       registerProjectMigrations()
       registerWorkbenchAgents()
       registerProjectTools()
+      registerPresentationTools()
       registerProjectStartup()
       registerProjectSessionHealth()
     },

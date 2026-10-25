@@ -2,6 +2,8 @@
 
 The root `package.json` selects workspace packages. Each package manifest owns its name, dependencies and public exports. The [architecture ownership map](../architecture/README.md#ownership-map) describes the complete directory layout and responsibilities.
 
+Use package names for runtime ownership: Harness owns generic Agent execution, Agent Runtime opens explicit component compositions, Local Runtime supplies local host implementations, and Plugin Host runs plugins. The installation preset `core` is a selection of packages, not a package name or a synonym for Harness. Use `core` when referring to that preset or its release artifact.
+
 ## Runtime entry points
 
 `@ericsanchezok/synergy-harness` exposes programmatic execution and lifecycle APIs. `@ericsanchezok/synergy-local-runtime` registers the default local host and provides `openLocalRuntime`. The single CLI implementation lives in `packages/cli`; `packages/presets` invokes that same CLI with full product capabilities. Both entry points use the command name `synergy`, and `createRuntimeCli()` derives available commands from the selected components.
@@ -13,6 +15,8 @@ The root `package.json` selects workspace packages. Each package manifest owns i
 The [secret-detection package](../../packages/secret-detection/README.md) owns the asynchronous detection interface, regex baseline and offline quality/performance evaluation. Harness owns its detector source, Vault and masking integration.
 
 ## Optional agent integrations
+
+[Digital Twin](../../packages/digital-twin/README.md) owns personalized next-input inference and historical evidence preparation. Full selects it explicitly; core excludes it. Its HTTP adapter has an optional Server peer, and its worker registers only configuration and the hidden Agent.
 
 MCP, LSP, Formatter, ACP, External Agents, Link Client and Code Tools are separate workspace packages: `mcp`, `lsp`, `formatter`, `acp`, `external-agents`, `link-client` and `code-tools`. Each owns its public exports, tests and configuration registration. LSP and Formatter can register independently; complete composition orders Formatter before LSP. Their existing domain configuration files and field names stay stable.
 
@@ -46,7 +50,7 @@ Worker entries register the same selected owner and integrations as the foregrou
 
 ## Package builds
 
-Run `bun script/build-workspace.ts packages/harness` from the repository root to build its importable modules. `bun script/pack-workspace.ts packages/cli .artifacts/packages` builds and packs the CLI workspace dependency closure. Archives contain compiled module exports and normal dependency versions. Packing compiles the existing HTTP SDK without regenerating the complete product API; run the root generator explicitly after API changes. Core archives do not include optional Browser, Library, MCP or UI packages.
+Run `bun script/build-workspace.ts packages/harness` from the repository root to build its importable modules. `bun script/pack-workspace.ts packages/cli .artifacts/packages` builds and packs the CLI workspace dependency closure. Archives contain compiled module exports and normal dependency versions. Packing compiles the existing HTTP SDK without regenerating the complete product API; run the root generator explicitly after API changes. Minimal CLI archives do not include optional Browser, Library, MCP or UI packages.
 
 Harness and Local Runtime publish platform-independent modules. Their optional `synergy-native-<platform>-<architecture>[-<libc>]` dependencies supply verified SQLite, PTY, watcher and sandbox resources. macOS uses the packaged universal SQLite engine without Homebrew; Linux glibc and musl have distinct package identities. Pass `--target=linux-x64`, `--target=linux-arm64-musl` or `--target=win32-x64` to select a target; Linux and Windows builds require matching helper assets through `SYNERGY_SANDBOX_ASSETS_DIR`. The build verifies the binary format and records its digest in the platform package. Missing required assets fail the build. Darwin uses the operating system sandbox.
 
@@ -83,6 +87,8 @@ The CLI package bin enters a dependency-light launcher that verifies a complete 
 Application packages select a portable archive for the host platform. Downloads require HTTPS and the published checksum; macOS additionally verifies the Apple signing team and notarization, and signed Windows distributions verify Authenticode and publisher identity. An unsigned Windows distribution explicitly declares checksum-only verification, following the existing release signing-continuity policy. `synergy desktop` opens the verified native shell, or the owning Desktop application when invoked through its bundled CLI. Application payloads stay in immutable installation generations, separate from the running app and its user data.
 
 Compiled releases use the same modules as npm installs: a thin launcher plus a sealed offline seed. Optional packages own their runtime resources; the full/Web/Desktop selections use the same component factories and worker pins. The outer release inventory and inner generation inventory verify the complete tree before it executes.
+
+First-party upgrade ownership is derived from the preset catalog, including Desktop-only selections such as Browser runtime. An explicitly selected component at the previous host version advances with that host; third-party pins and separately constrained versions keep their original specifications.
 
 Updating the launcher upgrades its core and version-aligned first-party roots together. Explicit local sources and third-party pins remain selected and must satisfy the new host version. Compatible bundled selections upgrade offline; other selections use their retained package lock. A failed upgrade leaves the active generation intact, and old workers keep their original pins. `synergy remove <name>` runs against the active generation before upgrading, so an incompatible extension can be removed without editing installation files. The next ordinary launch retries the upgrade. Pending API4 activation must finish with `synergy install --resume` before another generation can replace it. Existing homes retain the full Web backend on first adoption; replacing a minimal launcher with a full distribution does not silently expand an existing core selection.
 

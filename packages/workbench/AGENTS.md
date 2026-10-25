@@ -11,6 +11,8 @@ File review Git comparisons and revisioned session notes belong in `src/review`.
 
 Run bun run typecheck and the affected tests, then the root package and dependency checks.
 
+Keep stable Workbench availability separate from the default-off `kanban` restart experiment declared in `./features`. The board's UI and subscriptions use its own capability; statistics and other Workbench consumers remain independent. Follow [feature lifecycle](../../docs/architecture/feature-lifecycle.md).
+
 Project directory configuration, explicit sharing and the central migration belong to `src/project/directories.ts` and `src/project/migration.ts`. Preserve Scope identity and historical Worktree sources when changing the main folder. Run `bun test test/project/directories.test.ts` for creation, revision, busy-resource, migration and multi-repository behavior.
 
 Project task defaults belong to `src/project/task-defaults.ts` and its scoped HTTP adapter. Verify project-only writes and concurrent edits with `bun test test/project/task-defaults.test.ts`; regenerate the SDK after changing its schemas.
@@ -24,3 +26,5 @@ Keep published `synergy` component metadata aligned with the factory version, re
 Task execution presentation belongs in `src/execution`. Use public Harness Rollout and usage queries and the public `context` reconciliation; keep evidence storage layouts and accounting formulas in Harness. Verify `bun test test/execution`, regenerate the SDK after schema changes, and preserve Scope/round/descendant checks, lazy content and revisioned updates.
 
 Execution projections implement the Server contribution contract. Compute detail updates only for retained subscribers or explicit legacy clients; invalidation must not refresh LRU activity. Keep snapshot revisions and field/context deltas independently recoverable and bounded.
+
+Existing-resource presentation belongs in `src/presentation`. Use the shared util `WorkbenchView` protocol and Server's public event-client contribution, never Bus/history-driven effects or a second socket. Keep Session/Scope routing, captured Workspace generations, same-connection receipts, identity-based applied validation and Runtime-only deduplication. Verify `bun test test/tool/workbench-view.test.ts test/presentation/service.test.ts`; callback-bound broker tests are unit evidence, not frontend acceptance.

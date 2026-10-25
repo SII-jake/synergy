@@ -13,6 +13,7 @@ import { RuntimeContext } from "../lifecycle/context"
 import { SessionMigrationTarget } from "../migration/session-target"
 import type { Session } from "."
 import { RolloutMigration } from "./rollout/migration"
+import { RolloutJournalMaintenance } from "./rollout/journal-maintenance"
 import { $ } from "bun"
 import path from "path"
 import fs from "fs/promises"
@@ -1538,6 +1539,26 @@ async function migrateAttachmentDisplay(
 
 export const migrations: Migration[] = [
   {
+    id: "20261023-session-execution-facts",
+    scope: "session",
+    execution: "session",
+    domain: "session",
+    dependsOn: ["20261001-session-display-index"],
+    description: "Initialize independent lazy execution facts without reading historical bodies",
+    async upSession(owner, progress) {
+      const { SessionHistoryDisplay } = await import("./history-display")
+      await SessionHistoryDisplay.initializeExecution(owner.scopeID, owner.sessionID)
+      progress(1, 1)
+    },
+    async up(progress) {
+      const { SessionHistoryDisplay } = await import("./history-display")
+      for (const scopeID of await SessionMigrationTarget.scopes())
+        for (const sessionID of await SessionMigrationTarget.sessions(scopeID))
+          await SessionHistoryDisplay.initializeExecution(scopeID, sessionID)
+      progress(1, 1)
+    },
+  },
+  {
     id: "20261017-session-nav-canonical-membership",
     execution: "record",
     scope: "derived",
@@ -1696,6 +1717,26 @@ export const migrations: Migration[] = [
     domain: "session",
     dependsOn: ["storage/20261001-text-projection-structure", "20261001-session-display-index"],
     description: "Initialize resumable full history text preparation without blocking on historical bodies",
+    async upSession(owner, progress) {
+      const { SessionHistorySearch } = await import("./history-search")
+      await SessionHistorySearch.initialize(owner.scopeID, owner.sessionID)
+      progress(1, 1)
+    },
+    async up(progress) {
+      const { SessionHistorySearch } = await import("./history-search")
+      for (const scopeID of await SessionMigrationTarget.scopes())
+        for (const sessionID of await SessionMigrationTarget.sessions(scopeID))
+          await SessionHistorySearch.initialize(scopeID, sessionID)
+      progress(1, 1)
+    },
+  },
+  {
+    id: "20261021-session-lexical-projection",
+    scope: "session",
+    execution: "session",
+    domain: "session",
+    dependsOn: ["storage/20261021-text-lexical-structure", "20261001-session-text-projection"],
+    description: "Reset the small preparation cursor for deferred lexical indexing while retaining literal search",
     async upSession(owner, progress) {
       const { SessionHistorySearch } = await import("./history-search")
       await SessionHistorySearch.initialize(owner.scopeID, owner.sessionID)
@@ -2459,6 +2500,7 @@ export const migrations: Migration[] = [
   },
   RolloutMigration.migration,
   RolloutMigration.pricingMigration,
+  RolloutJournalMaintenance.migration,
   RolloutExecutionMigration.migration,
 
   {

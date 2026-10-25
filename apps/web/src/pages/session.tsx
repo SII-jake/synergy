@@ -1,5 +1,6 @@
 import { useViewActivity } from "@/context/view-residency"
 import { ConversationPresentation } from "@/components/session/conversation-presentation"
+import { ConversationLoadingPlaceholder } from "@/components/session/conversation-loading-placeholder"
 import { useFileRestore } from "@/components/session/file-restore-dialog-loader"
 import { isSessionSubmissionContentReady } from "@/components/session/session-transition-handoff"
 import { submissionPartPage } from "@/context/session-submission-view"
@@ -40,8 +41,19 @@ import { PluginPageOutlet } from "@/plugin/shell-outlet"
 import { WorkspaceOutputEffects } from "@/components/workspace/workspace-output-effects"
 import { createPromptInputController } from "@/components/prompt-input/prompt-controller"
 import { SessionDecisionHost } from "@/components/session/decision-surface"
-import { Show, Match, Switch, createMemo, createEffect, createSignal, on, onCleanup, untrack, type JSX } from "solid-js"
-import { Spinner } from "@ericsanchezok/synergy-ui/spinner"
+import {
+  lazy,
+  Show,
+  Match,
+  Switch,
+  createMemo,
+  createEffect,
+  createSignal,
+  on,
+  onCleanup,
+  untrack,
+  type JSX,
+} from "solid-js"
 import { Button } from "@ericsanchezok/synergy-ui/button"
 import { Icon } from "@ericsanchezok/synergy-ui/icon"
 import { getSemanticIcon } from "@ericsanchezok/synergy-ui/semantic-icon"
@@ -67,17 +79,12 @@ import { useTerminal } from "@/context/terminal"
 import { useLayout } from "@/context/layout"
 import { getFilename } from "@ericsanchezok/synergy-util/path"
 import { useDialog } from "@ericsanchezok/synergy-ui/context/dialog"
+import { DialogConnectProvider, DialogSelectModel } from "@/components/dialog"
 import { useCommand } from "@/context/command"
 import { useNavigate } from "@solidjs/router"
 import { useLocation, useParams } from "@/context/session-route"
 import { UserMessage, AssistantMessage, Message } from "@ericsanchezok/synergy-sdk"
-import type {
-  FileDiff,
-  Session,
-  SessionInboxItem,
-  SessionStatus,
-  SessionInputProgress,
-} from "@ericsanchezok/synergy-sdk/client"
+import type { Session, SessionInboxItem, SessionStatus, SessionInputProgress } from "@ericsanchezok/synergy-sdk/client"
 import { useSDK } from "@/context/sdk"
 import { observeSessionInput } from "@/components/session/session-input-observer"
 import { recoverSessionInputReceipt } from "@/components/prompt-input/input-receipt"
@@ -85,7 +92,6 @@ import { usePrompt } from "@/context/prompt"
 import { extractPromptDraft } from "@/utils/prompt"
 import { inlineLength } from "@/components/prompt-input/content"
 
-import { SessionReviewTab } from "@/components/session"
 import { navMark, navParams } from "@/utils/perf"
 import { HOME_SCOPE_KEY, isHomeScope } from "@/utils/scope"
 import { base64Encode } from "@ericsanchezok/synergy-util/encode"
@@ -165,6 +171,10 @@ import { messageAllowsCanonicalActions } from "@/context/session-optimistic-mess
 import { createBottomRecoveryTrigger } from "@/context/session-bottom-recovery"
 import { isWorkingStatus, resolveSessionStatus } from "@/utils/session-status"
 
+const MobileSessionReview = lazy(() =>
+  import("@/components/session/mobile-session-review").then((module) => ({ default: module.MobileSessionReview })),
+)
+
 const handoff = {
   prompt: "",
   terminals: [] as string[],
@@ -194,6 +204,7 @@ function SessionPageData() {
   const data = useData()
   const params = useParams()
   const sdk = useSDK()
+  const dialog = useDialog()
   const transitions = useSessionTransition()
   const submission = () => transitions.get(params.id ?? draftTransitionKey(sdk.url, sdk.scopeKey))?.draft
   const preparation = useSessionPreparation()
@@ -207,6 +218,18 @@ function SessionPageData() {
       serverUrl={data.serverUrl}
       onPermissionRespond={data.respondToPermission}
       onNavigateToSession={data.navigateToSession}
+      onSessionRecovery={async (action) => {
+        if (action.kind === "retry") {
+          await sdk.client.session.retryRequest(
+            { sessionID: action.sessionID, messageID: action.messageID },
+            { throwOnError: true },
+          )
+        } else if (action.kind === "authenticate") {
+          dialog.show(() => <DialogConnectProvider provider={action.providerID} />)
+        } else {
+          dialog.show(() => <DialogSelectModel />)
+        }
+      }}
     >
       <SessionPageContent />
     </DataProvider>
@@ -329,8 +352,7 @@ function SessionPageContent() {
     messageId: undefined as string | undefined,
     turnStart: 0,
     newSessionEnvironment: undefined as
-      | { scopeID: string; id: string | null | undefined; profile?: string | null }
-      | undefined,
+      { scopeID: string; id: string | null | undefined; profile?: string | null } | undefined,
     newSessionWorkspaceSelection: undefined as NewSessionWorkspaceSelection | undefined,
     promptHeight: 0,
     mobileReviewOpen: false,
@@ -1865,6 +1887,7 @@ function SessionPageContent() {
         if (part.type === "attachment") return `[file:${part.filename}]`
         if (part.type === "note") return `[note:${part.title || "Untitled"}]`
         if (part.type === "session") return `[session:${part.title || "Untitled"}]`
+        if (part.type === "quote") return `[quote:${part.text.slice(0, 40)}]`
         return part.content
       })
       .join("")
@@ -2274,7 +2297,13 @@ function SessionPageContent() {
       if (part === "priority")
         return (
           <Show when={params.id}>
-            {(id) => <PromptDockFloatLayer sessionID={id()} priorityControl={priorityControl()} />}
+            {(id) => (
+              <PromptDockFloatLayer
+                sessionID={id()}
+                priorityControl={priorityControl()}
+                onReview={(messageID) => conversation.onReviewChanges?.({ messageID })}
+              />
+            )}
           </Show>
         )
       if (part === "greeting")
@@ -2348,7 +2377,7 @@ function SessionPageContent() {
           onWorkspaceTransition={startWorkspaceTransition}
           sessionTransitionPending={sessionTransitionPending}
         />
-        <div class="flex-1 min-h-0 min-w-0 overflow-hidden">
+        <div class="relative flex-1 min-h-0 min-w-0 overflow-hidden">
           <Switch>
             <Match
               when={
@@ -2359,8 +2388,8 @@ function SessionPageContent() {
               <SessionConversation
                 context={conversation}
                 onAdmitted={admittedConversation}
-                onHydrated={(id) => {
-                  if (id === conversationSessionID()) setHydratedConversation(id)
+                onHydrationChange={(id, ready) => {
+                  if (id === conversationSessionID()) setHydratedConversation(ready ? id : undefined)
                 }}
                 initialScrollSettled={() =>
                   !!submissionDraft()?.message ||
@@ -2380,20 +2409,20 @@ function SessionPageContent() {
                 <Match
                   when={conversationLoadView().type === "loading" || conversationLoadView().type === "delayed-loading"}
                 >
-                  <div class="synergy-workbench-canvas flex h-full flex-col items-center justify-center gap-3 bg-background-stronger">
-                    <Spinner class="size-10 text-text-weak" />
-                    <span class="text-sm text-text-weak">{i18n._(AP.sessionLoading.id)}</span>
-                    <Show when={conversationLoadView().type === "delayed-loading"}>
-                      <button
-                        type="button"
-                        class="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-text-weak transition-colors hover:bg-background-base hover:text-text-base"
-                        onClick={() => void refreshConversation()}
-                      >
-                        <Icon name={getSemanticIcon("action.refresh")} size="small" />
-                        <span>{i18n._(AP.sessionRetry.id)}</span>
-                      </button>
-                    </Show>
-                  </div>
+                  <ConversationLoadingPlaceholder
+                    action={
+                      conversationLoadView().type === "delayed-loading" ? (
+                        <button
+                          type="button"
+                          class="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-text-weak transition-colors hover:bg-background-base hover:text-text-base"
+                          onClick={() => void refreshConversation()}
+                        >
+                          <Icon name={getSemanticIcon("action.refresh")} size="small" />
+                          <span>{i18n._(AP.sessionRetry.id)}</span>
+                        </button>
+                      ) : undefined
+                    }
+                  />
                 </Match>
                 <Match when={conversationLoadView().type === "initial-error"}>
                   <div class="synergy-workbench-canvas flex h-full flex-col items-center justify-center gap-3 bg-background-stronger text-center">
@@ -2491,91 +2520,37 @@ function SessionPageContent() {
           <MobileWorkspaceDialog onClose={() => setStore("mobileReviewOpen", false)}>
             <div class="flex h-full min-h-0 flex-col">
               <div class="flex-1 min-h-0 overflow-auto">
-                <Show
-                  // Explicit exemption: undefined session_diff shows the
-                  // "loading changes" fallback; the view layer's shared empty
-                  // array (truthy) would flip that loading semantics.
-                  when={
-                    params.id &&
-                    (store.mobileReviewMessageID
-                      ? (
-                          dataView()
-                            .messagesFor(params.id)
-                            .find((message) => message.id === store.mobileReviewMessageID) as UserMessage | undefined
-                        )?.summary?.diffs
-                      : sync.data.session_diff[params.id])
+                <MobileSessionReview
+                  onClose={() => setStore("mobileReviewOpen", false)}
+                  messageID={store.mobileReviewMessageID}
+                  workspace={() => file.workspace}
+                  title={
+                    store.mobileReviewMessageID
+                      ? i18n._({ id: "session.review.turnTitle", message: "Turn changes" })
+                      : i18n._({ id: "session.review.sessionTitle", message: "Session changes" })
                   }
-                  fallback={
-                    <div class="px-4 py-4 text-13-regular text-text-weak">{i18n._(AP.sessionLoadingChanges.id)}</div>
+                  actions={
+                    <Button
+                      variant="ghost"
+                      onClick={() => void restoreFiles({ messageID: store.mobileReviewMessageID })}
+                    >
+                      {i18n._({ id: "session.review.undo", message: "Undo changes" })}
+                    </Button>
                   }
-                >
-                  {(rawDiffs) => {
-                    const diffsArr = () => (Array.isArray(rawDiffs()) ? (rawDiffs() as FileDiff[]) : ([] as FileDiff[]))
-                    return (
-                      <SessionReviewTab
-                        workspace={() => file.workspace}
-                        diffs={diffsArr}
-                        title={
-                          store.mobileReviewMessageID
-                            ? i18n._({ id: "session.review.turnTitle", message: "Turn changes" })
-                            : i18n._({ id: "session.review.sessionTitle", message: "Session changes" })
-                        }
-                        diffState={() =>
-                          store.mobileReviewMessageID
-                            ? (
-                                dataView()
-                                  .messagesFor(params.id!)
-                                  .find((message) => message.id === store.mobileReviewMessageID) as
-                                  | UserMessage
-                                  | undefined
-                              )?.summary?.diffState
-                            : info()?.summary?.diffState
-                        }
-                        actions={
-                          <Button
-                            variant="ghost"
-                            onClick={() => void restoreFiles({ messageID: store.mobileReviewMessageID })}
-                          >
-                            {i18n._({ id: "session.review.undo", message: "Undo changes" })}
-                          </Button>
-                        }
-                        onRestoreFile={(diff) =>
-                          diff.workspace &&
-                          void restoreFiles({
-                            messageID: store.mobileReviewMessageID,
-                            selectedFiles: [
-                              {
-                                workspaceID: diff.workspace!.id,
-                                generation: diff.workspace!.generation,
-                                file: diff.file,
-                              },
-                            ],
-                          })
-                        }
-                        loadDiff={async (diff, signal) =>
-                          diff.workspace
-                            ? (
-                                await sdk.client.session.files.diff(
-                                  {
-                                    sessionID: params.id!,
-                                    messageID: store.mobileReviewMessageID,
-                                    workspaceID: diff.workspace.id,
-                                    generation: diff.workspace.generation,
-                                    file: diff.file,
-                                  },
-                                  { signal, throwOnError: true },
-                                )
-                              ).data!
-                            : diff
-                        }
-                        view={view}
-                        diffStyle="unified"
-                        selectedFile={() => store.mobileReviewSelectedFile}
-                        onViewFile={(path) => void file.openWorkspaceFile(path)}
-                      />
-                    )
-                  }}
-                </Show>
+                  onRestoreFile={(diff) =>
+                    diff.workspace &&
+                    void restoreFiles({
+                      messageID: store.mobileReviewMessageID,
+                      selectedFiles: [
+                        { workspaceID: diff.workspace.id, generation: diff.workspace.generation, file: diff.file },
+                      ],
+                    })
+                  }
+                  view={view}
+                  diffStyle="unified"
+                  selectedFile={() => store.mobileReviewSelectedFile}
+                  onViewFile={(path) => void file.openWorkspaceFile(path)}
+                />
               </div>
             </div>
           </MobileWorkspaceDialog>
@@ -2610,7 +2585,7 @@ function SessionPageContent() {
           layout={sessionLayout}
           workbench={workbenchService}
           views={views}
-          fallback={() => <DefaultSession context={{ layout: sessionLayout }} />}
+          fallback={() => <DefaultSession context={{ layout: sessionLayout }} column={layout.conversation} />}
         />
       </SessionDecisionHost>
     </>

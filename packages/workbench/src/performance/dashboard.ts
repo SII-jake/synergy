@@ -3,7 +3,6 @@ import { RuntimeContext } from "@ericsanchezok/synergy-harness/lifecycle/context
 import { Cortex } from "@ericsanchezok/synergy-harness/cortex"
 import { Diagnostics } from "@ericsanchezok/synergy-harness/observability/diagnostics"
 import { ObservabilityIssues } from "@ericsanchezok/synergy-harness/observability/issues"
-import { ObservabilityMetrics } from "@ericsanchezok/synergy-harness/observability/metrics"
 import { ObservabilityStore } from "@ericsanchezok/synergy-harness/observability/store"
 import { SessionManager } from "@ericsanchezok/synergy-harness/session/manager"
 import { SessionMessageCache } from "@ericsanchezok/synergy-harness/session/message-cache"
@@ -22,7 +21,15 @@ export namespace PerformanceDashboard {
 
   const SUMMARY_CACHE_MS = 1000
   const runtimeState = RuntimeContext.state(() => ({
-    cached: undefined as { key: string; at: number; value: Promise<PerformanceSchema.DashboardSummary> } | undefined,
+    cached: undefined as
+      | {
+          key: string
+          version: number
+          pending: boolean
+          at: number
+          value: Promise<PerformanceSchema.DashboardSummary>
+        }
+      | undefined,
     labelsCache: new WeakMap<object, Record<string, unknown>>(),
   }))
 
@@ -42,18 +49,31 @@ export namespace PerformanceDashboard {
   ): Promise<PerformanceSchema.DashboardSummary> {
     const instanceState = runtimeState()
 
-    const key = `${input.windowMs ?? 300_000}:${input.scopeID ?? ""}:${ObservabilityStore.dataVersion()}`
+    const key = `${input.windowMs ?? 300_000}:${input.scopeID ?? ""}`
+    const version = ObservabilityStore.dataVersion()
     const now = Date.now()
-    if (instanceState.cached && instanceState.cached.key === key && now - instanceState.cached.at < SUMMARY_CACHE_MS)
+    if (
+      instanceState.cached?.key === key &&
+      (instanceState.cached.pending ||
+        (instanceState.cached.version === version && now - instanceState.cached.at < SUMMARY_CACHE_MS))
+    )
       return instanceState.cached.value
     const value = computeSummary(input)
-    const wrapped = value.catch((error) => {
-      const instanceState = runtimeState()
+    const wrapped = value
+      .then((result) => {
+        if (instanceState.cached?.value === wrapped) {
+          instanceState.cached.pending = false
+          instanceState.cached.at = Date.now()
+        }
+        return result
+      })
+      .catch((error) => {
+        const instanceState = runtimeState()
 
-      if (instanceState.cached?.value === wrapped) instanceState.cached = undefined
-      throw error
-    })
-    instanceState.cached = { key, at: now, value: wrapped }
+        if (instanceState.cached?.value === wrapped) instanceState.cached = undefined
+        throw error
+      })
+    instanceState.cached = { key, version, pending: true, at: now, value: wrapped }
     return wrapped
   }
   async function computeSummary(
@@ -63,26 +83,65 @@ export namespace PerformanceDashboard {
     // Storage uses an exclusive upper bound; include observations in the current millisecond.
     const until = Date.now() + 1
     const since = until - windowMs
-    const metrics = ObservabilityStore.queryMetricHighlights({ since, until, scopeID: input.scopeID })
-    const aggregate = (name: string) =>
-      ObservabilityStore.queryMetricBuckets({
-        since,
-        until,
-        scopeID: input.scopeID,
-        names: [name],
-        bucketMs: windowMs + 1,
-      })[0]
-    const requests = aggregate("http.request.duration")
-    const turnSummary = aggregate("session.turn.duration")
-    const resourceSummary = aggregate("frontend.resource.duration")
-    const counts = ObservabilityStore.queryMetricCounts({ since, until, scopeID: input.scopeID })
-    const count = (name: string) => counts.filter((row) => row.name === name).reduce((sum, row) => sum + row.count, 0)
-    const resourceRows = ObservabilityStore.resourceSince(since, { limit: 50_000 })
-    const serverResourceRows = resourceRows.filter((row) => row.process_role === "server")
-    const resources = serverResourceRows.at(-1)
-    const currentChildRows = resources
-      ? resourceRows.filter((row) => row.time === resources.time && row.process_role?.startsWith("tool"))
+    const filter = { since, until, scopeID: input.scopeID }
+    const aggregate = async (name: string) =>
+      (
+        await ObservabilityStore.queryMetricBuckets({
+          since,
+          until,
+          scopeID: input.scopeID,
+          names: [name],
+          bucketMs: windowMs + 1,
+        })
+      )[0]
+    const [requests, turnSummary, resourceSummary, counts, toolSums, activeSessions] = await Promise.all([
+      aggregate("http.request.duration"),
+      aggregate("session.turn.duration"),
+      aggregate("frontend.resource.duration"),
+      ObservabilityStore.queryMetricCounts(filter),
+      ObservabilityStore.queryMetricSums({ ...filter, names: ["tool.execution.count", "tool.execution.error"] }),
+      ObservabilityStore.countMetricSessions({ ...filter, since: Math.max(since, until - 300_000) }),
+    ])
+    const highlightNames = counts
+      .filter(
+        (row) =>
+          (row.module === "llm" && row.name.endsWith(".duration")) ||
+          [
+            "http.request.duration",
+            "session.turn.duration",
+            "tool.execution.duration",
+            "storage.operation.duration",
+            "library.operation.duration",
+            "frontend.resource.duration",
+            "frontend.long_task.duration",
+            "frontend.web_vital",
+            "service.memory.current",
+            "service.memory.working_set",
+            "service.memory.reclaimable",
+            "service.memory.peak",
+          ].includes(row.name),
+      )
+      .map((row) => row.name)
+    const metrics = highlightNames.length
+      ? await ObservabilityStore.queryMetricHighlights({ ...filter, names: [...new Set(highlightNames)] })
       : []
+    const count = (name: string) => counts.filter((row) => row.name === name).reduce((sum, row) => sum + row.count, 0)
+    const serverFilter = { role: "server", until, limit: 1 } as const
+    const resources = ObservabilityStore.resourceSince(since, { ...serverFilter, newestFirst: true })[0]
+    const serverBaseline = ObservabilityStore.resourceSince(since, serverFilter)[0]
+    const currentChildRows = resources
+      ? ObservabilityStore.resourceSince(resources.time, {
+          role: "tool",
+          until: resources.time + 1,
+          limit: 50_000,
+        })
+      : []
+    const [serverResources, childResources] = await Promise.all([
+      ObservabilityStore.resourceSummary({ since, until, role: "server" }),
+      resources
+        ? ObservabilityStore.resourceSummary({ since: resources.time, until: resources.time + 1, role: "tool" })
+        : undefined,
+    ])
     const childProcesses = rankChildProcesses(currentChildRows)
     const issueCounts = ObservabilityStore.countIssues({ status: "open", scopeID: input.scopeID, since })
     const issues = ObservabilityIssues.list({
@@ -131,14 +190,7 @@ export namespace PerformanceDashboard {
     const turns = metrics.filter((row) => row.name === "session.turn.duration")
     const llm = metrics.filter((row) => row.module === "llm" && row.name.endsWith(".duration"))
     const tools = metrics.filter((row) => row.name === "tool.execution.duration")
-    const toolFailures = rankToolFailures(
-      ObservabilityStore.queryMetricSums({
-        since,
-        until,
-        scopeID: input.scopeID,
-        names: ["tool.execution.count", "tool.execution.error"],
-      }),
-    )
+    const toolFailures = rankToolFailures(toolSums)
     const storage = metrics.filter((row) => row.name === "storage.operation.duration")
     const library = metrics.filter((row) => row.name === "library.operation.duration")
     const frontendResources = metrics.filter((row) => row.name === "frontend.resource.duration")
@@ -148,8 +200,7 @@ export namespace PerformanceDashboard {
     const criticalIssueCount = issueCounts.critical
     const score = Math.max(0, 100 - criticalIssueCount * 40 - issueCounts.error * 20 - issueCounts.warning * 8)
     const status = criticalIssueCount > 0 ? "critical" : issueCounts.total > 0 ? "degraded" : "healthy"
-    const serverBaseline = serverResourceRows.at(0)
-    const serverPeakBytes = Math.max(0, ...serverResourceRows.map((row) => row.memory_rss_bytes ?? 0))
+    const serverPeakBytes = serverResources?.peakRssBytes ?? undefined
     const currentServerBytes = resources?.memory_rss_bytes ?? undefined
     const serverBaselineBytes = serverBaseline?.memory_rss_bytes ?? undefined
     const latestMetric = (name: string) => metrics.find((row) => row.name === name)?.value
@@ -159,7 +210,7 @@ export namespace PerformanceDashboard {
         processCount: 1,
         measuredProcessCount: currentServerBytes === undefined ? 0 : 1,
         currentBytes: currentServerBytes,
-        peakBytes: serverPeakBytes || currentServerBytes,
+        peakBytes: serverPeakBytes ?? currentServerBytes,
         baselineBytes: serverBaselineBytes,
         retainedBytes:
           currentServerBytes === undefined || serverBaselineBytes === undefined
@@ -240,11 +291,7 @@ export namespace PerformanceDashboard {
         p50RequestMs: requests?.p50,
         p95RequestMs: requests?.p95,
         p99RequestMs: requests?.p99,
-        activeSessions: ObservabilityStore.countMetricSessions({
-          since: Math.max(since, until - 300_000),
-          until,
-          scopeID: input.scopeID,
-        }),
+        activeSessions,
         pendingSessions: diagnostics?.sessions.paused.length ?? 0,
       },
       resources: {
@@ -254,18 +301,13 @@ export namespace PerformanceDashboard {
         externalBytes: resources?.memory_external_bytes ?? undefined,
         arrayBuffersBytes: resources?.memory_array_buffers_bytes ?? undefined,
         cpuUtilizationRatio: resources?.cpu_utilization_ratio ?? undefined,
-        eventLoopLagP95Ms: ObservabilityMetrics.percentile(
-          serverResourceRows.map((row) => row.event_loop_lag_ms ?? 0),
-          95,
-        ),
+        eventLoopLagP95Ms: serverResources?.eventLoopLagP95Ms ?? undefined,
         appReadBytes: resources?.app_read_bytes ?? undefined,
         appWrittenBytes: resources?.app_written_bytes ?? undefined,
         appReadOps: resources?.app_read_ops ?? undefined,
         appWriteOps: resources?.app_write_ops ?? undefined,
-        childProcessCount: currentChildRows.length,
-        measuredChildProcessCount: currentChildRows.filter(
-          (row) => row.memory_rss_bytes !== undefined && row.memory_rss_bytes !== null,
-        ).length,
+        childProcessCount: childResources?.count ?? 0,
+        measuredChildProcessCount: childResources?.measuredCount ?? 0,
         serviceMemory:
           resources?.service_memory_source && resources.service_memory_completeness
             ? {
@@ -278,7 +320,7 @@ export namespace PerformanceDashboard {
                 completeness: resources.service_memory_completeness,
               }
             : undefined,
-        childProcessRssBytes: currentChildRows.reduce((sum, row) => sum + (row.memory_rss_bytes ?? 0), 0),
+        childProcessRssBytes: childResources?.rssBytes ?? 0,
         owners,
       },
       sessions: {

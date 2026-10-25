@@ -1,5 +1,7 @@
+import { reduceCurrentTurnChanges } from "./current-turn-changes"
 import {
   type Message,
+  type CurrentTurnChanges,
   type AgentSummary,
   type Session,
   type Part,
@@ -18,7 +20,7 @@ import {
   type VcsInfo,
   type PermissionRequest,
   type QuestionRequest,
-  type CortexTask,
+  type CortexTaskSummary,
   type AgendaItem,
   type SessionInboxItem,
   type ScopeBootstrapResponse,
@@ -148,6 +150,7 @@ type State = {
   path: Path
   workspaces: WorkspaceInfo[]
   session: Session[]
+  currentTurnChanges: { [sessionID: string]: CurrentTurnChanges | undefined }
   session_diff: {
     [sessionID: string]: FileDiff[]
   }
@@ -340,7 +343,7 @@ function createGlobalSync() {
     provider: ProviderSnapshot
     provider_auth: ProviderAuthResponse
     agenda: AgendaItem[]
-    cortex: CortexTask[]
+    cortex: CortexTaskSummary[]
     sessionStatus: SessionStatusIndex
     permission: Record<string, PermissionRequest[]>
     question: Record<string, QuestionRequest[]>
@@ -743,6 +746,7 @@ function createGlobalSync() {
         command: [],
         workspaces: [],
         session: [],
+        currentTurnChanges: {},
         session_diff: {},
         todo: {},
         dag: {},
@@ -912,9 +916,16 @@ function createGlobalSync() {
   // is the only path by which a paused session reaches a client at all, because
   // no producer publishes a pause latch on the event bus.
   async function loadGlobalSessionStatus() {
+    const tracker = globalRuntimeTracker
+    const requestRevision = tracker.captureStatusSnapshot()
     return globalSDK.client.session
       .statuses()
-      .then((x) => seedGlobalStatus(x.data ?? {}, x.response?.headers))
+      .then((x) => {
+        if (disposed || tracker !== globalRuntimeTracker) return
+        const statuses = x.data ?? {}
+        const merged = tracker.mergeStatus(requestRevision, statuses, globalStore.sessionStatus)
+        setGlobalStore("sessionStatus", reconcile(merged ?? statuses))
+      })
       .catch((err) => {
         console.error("Failed to load global session status", err)
       })
@@ -1091,8 +1102,54 @@ function createGlobalSync() {
       })
   }
 
+  const turnRequests = new Map<string, { generation: number; revision: number; promise: Promise<void> }>()
+  function loadCurrentTurn(scopeKey: string, sessionID: string): Promise<void> {
+    const state = children[scopeKey]
+    if (!state) return Promise.resolve()
+    const key = JSON.stringify([scopeKey, sessionID])
+    const request = captureResourceRequest(scopeKey, sessionID, "current-turn")
+    const pending = turnRequests.get(key)
+    if (pending)
+      return pending.generation === request.generation && pending.revision === request.revision
+        ? pending.promise
+        : pending.promise.then(() => loadCurrentTurn(scopeKey, sessionID))
+    let recover = false
+    const promise = createScopedClient(scopeKey)
+      .session.files.current({ sessionID }, { throwOnError: true })
+      .then((result) => {
+        if (children[scopeKey] !== state) return
+        const accepted = applyResourceResponse(
+          scopeKey,
+          sessionID,
+          "current-turn",
+          request,
+          result.response?.headers,
+          () => {
+            state[1]("currentTurnChanges", sessionID, reconcile(result.data ?? null))
+          },
+        )
+        const current = state[0].currentTurnChanges[sessionID]
+        const incoming = result.data
+        recover =
+          !accepted &&
+          !!current &&
+          !!incoming &&
+          (incoming.createdAt > current.createdAt ||
+            (incoming.createdAt === current.createdAt && incoming.rootID > current.rootID))
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (turnRequests.get(key)?.promise === promise) turnRequests.delete(key)
+      })
+      .then(() => {
+        if (recover) return loadCurrentTurn(scopeKey, sessionID)
+      })
+    turnRequests.set(key, { generation: request.generation, revision: request.revision, promise })
+    return promise
+  }
+
   const inboxRefreshTimers = new Map<string, Map<string, ReturnType<typeof setTimeout>>>()
-  const terminalCortexStatuses = new Set(["completed", "error", "cancelled"])
+  const terminalCortexStatuses = new Set(["completed", "error", "cancelled", "interrupted"])
 
   function refreshInbox(scopeKey: string, sessionID: string) {
     let timers = inboxRefreshTimers.get(scopeKey)
@@ -1139,7 +1196,7 @@ function createGlobalSync() {
   function reconcileCortexFromSession(info: Session) {
     const cortex = info.cortex
     if (!cortex || !terminalCortexStatuses.has(cortex.status)) return undefined
-    const idx = globalStore.cortex.findIndex((task) => task.sessionID === info.id)
+    const idx = globalStore.cortex.findIndex((task) => task.sessionID === info.id && task.id === cortex.taskID)
     if (idx === -1) return undefined
     const taskID = globalStore.cortex[idx].id
     setGlobalStore(
@@ -1149,8 +1206,16 @@ function createGlobalSync() {
         ...globalStore.cortex[idx],
         status: cortex.status,
         completedAt: cortex.completedAt ?? globalStore.cortex[idx].completedAt,
-        output: cortex.output ?? globalStore.cortex[idx].output,
-        error: cortex.error ?? globalStore.cortex[idx].error,
+        usage: cortex.usage
+          ? {
+              inputTokens: cortex.usage.inputTokens,
+              outputTokens: cortex.usage.outputTokens,
+              reasoningTokens: cortex.usage.reasoningTokens,
+              cacheReadTokens: cortex.usage.cacheReadTokens,
+              cacheWriteTokens: cortex.usage.cacheWriteTokens,
+              cost: cortex.usage.cost,
+            }
+          : globalStore.cortex[idx].usage,
       }),
     )
     return taskID
@@ -1233,7 +1298,11 @@ function createGlobalSync() {
         )
         if (Object.keys(adopt).length || drop.length) {
           const merged = { ...globalStore.sessionStatus }
-          for (const sessionID of drop) delete merged[sessionID]
+          for (const sessionID of drop) {
+            globalRuntimeTracker.scopeStatusWrite(sessionID)
+            delete merged[sessionID]
+          }
+          for (const sessionID of Object.keys(adopt)) globalRuntimeTracker.scopeStatusWrite(sessionID)
           Object.assign(merged, adopt)
           setGlobalStore("sessionStatus", reconcile(merged))
         }
@@ -1537,15 +1606,6 @@ function createGlobalSync() {
     return true
   }
 
-  // The cross-Scope status route is authoritative for the whole index, so a
-  // response without a comparable stamp replaces it wholesale — including the
-  // sessions it omits, which is how a status left stale by a missed `idle`
-  // converges without waiting for that session to be viewed.
-  function seedGlobalStatus(statuses: SessionStatusIndex, headers: Pick<Headers, "get"> | undefined) {
-    const merged = globalRuntimeTracker.mergeStatus(readSyncVersion(headers), statuses, globalStore.sessionStatus)
-    setGlobalStore("sessionStatus", reconcile(merged ?? statuses))
-  }
-
   // LRU eviction of loaded message/part buckets to bound memory as the user
   // switches between sessions (C7). Only the actively-viewed session is never
   // evicted, so eviction can never blank the current timeline; evicted buckets
@@ -1588,6 +1648,7 @@ function createGlobalSync() {
           delete draft.message[sessionID]
           delete draft.messageWindow[sessionID]
           delete draft.latestContextMessage[sessionID]
+          delete draft.currentTurnChanges[sessionID]
         }),
       )
     }
@@ -1841,7 +1902,6 @@ function createGlobalSync() {
     }
     if (scopeKey === "global") return
 
-    const [store, setStore] = ensureScopeState(scopeKey)
     switch (event.type) {
       case "scope.runtime.disposed": {
         requestTrackers.delete(scopeKey)
@@ -1852,8 +1912,116 @@ function createGlobalSync() {
           return next
         })
         scheduleBootstrap(scopeKey)
-        break
+        return
       }
+      case "session.status": {
+        // Handles busy, retry, paused, and idle statuses
+        globalRuntimeTracker.statusWrite(stamp, event.properties.sessionID)
+        // The global index is shared by every Scope and holds only non-idle
+        // sessions, so an idle status deletes the key instead of storing it.
+        if (event.properties.status.type === "idle") {
+          setGlobalStore(
+            "sessionStatus",
+            produce((draft) => {
+              delete draft[event.properties.sessionID]
+            }),
+          )
+          if (children[scopeKey]?.[0].inbox[event.properties.sessionID]?.length)
+            refreshInbox(scopeKey, event.properties.sessionID)
+          if (
+            globalStore.cortex.some(
+              (task) =>
+                task.sessionID === event.properties.sessionID &&
+                (task.status === "running" || task.status === "queued"),
+            )
+          ) {
+            refreshCortex()
+          }
+        } else setGlobalStore("sessionStatus", event.properties.sessionID, reconcile(event.properties.status))
+        return
+      }
+      case "permission.asked": {
+        requestScopes.set(event.properties.sessionID, scopeKey)
+        setGlobalStore(
+          "permission",
+          produce((draft) => {
+            upsertPendingRequest(draft, event.properties)
+          }),
+        )
+        if (stamp) requestTracker(scopeKey).permissionWrite(stamp, event.properties.id)
+        return
+      }
+      case "permission.replied": {
+        setGlobalStore(
+          "permission",
+          produce((draft) => {
+            removePendingRequest(draft, event.properties.sessionID, event.properties.requestID)
+          }),
+        )
+        if (stamp) requestTracker(scopeKey).permissionWrite(stamp, event.properties.requestID)
+        pruneRequestScopes()
+        return
+      }
+      case "question.asked": {
+        const request = event.properties
+        requestScopes.set(request.sessionID, scopeKey)
+        setGlobalStore(
+          "question",
+          produce((draft) => {
+            upsertPendingRequest(draft, request)
+          }),
+        )
+        if (stamp) requestTracker(scopeKey).questionWrite(stamp, request.id)
+        return
+      }
+      case "question.replied":
+      case "question.rejected":
+      case "question.timed_out": {
+        setGlobalStore(
+          "question",
+          produce((draft) => {
+            removePendingRequest(draft, event.properties.sessionID, event.properties.requestID)
+          }),
+        )
+        if (stamp) requestTracker(scopeKey).questionWrite(stamp, event.properties.requestID)
+        pruneRequestScopes()
+        return
+      }
+      // Cortex events carry the whole visible task set (or one whole task), and
+      // `Cortex.listVisible()` is process-global, so they write the global index
+      // directly. A per-Scope copy would have to be rebuilt per Scope and would
+      // still be evicted.
+      case "cortex.task.created":
+      case "cortex.task.completed": {
+        const task = event.properties.task
+        const index = globalStore.cortex.findIndex((item) => item.id === task.id)
+        if (index < 0) setGlobalStore("cortex", (items) => [...items, task])
+        else setGlobalStore("cortex", index, reconcile(task))
+        if (stamp) globalRuntimeTracker.cortexWrite(stamp, task.id)
+        return
+      }
+      case "cortex.tasks.updated": {
+        setGlobalStore("cortex", reconcile(event.properties.tasks, { key: "id" }))
+        if (stamp) globalRuntimeTracker.cortexReplace(stamp)
+        return
+      }
+    }
+
+    if (event.type === "session.updated") {
+      const info = event.properties.info as Session
+      const touchedCortex = reconcileCortexFromSession(info)
+      if (stamp && touchedCortex) globalRuntimeTracker.cortexWrite(stamp, touchedCortex)
+      // A paused latch has no status event. An existing status event still wins.
+      if (info.working && globalStore.sessionStatus[info.id] === undefined) {
+        globalRuntimeTracker.statusWrite(stamp, info.id)
+        setGlobalStore("sessionStatus", info.id, reconcile(sessionStatusFromWorking(info.working)))
+      }
+    }
+
+    const state = children[scopeKey]
+    if (!state) return
+    const [store, setStore] = state
+    switch (event.type) {
       case "workspace.updated": {
         const record = event.properties as WorkspaceInfo
         if (store.scopeID && store.scopeID !== record.scopeID) break
@@ -1879,19 +2047,15 @@ function createGlobalSync() {
               ),
             }
           : incoming
-        const touchedCortex = reconcileCortexFromSession(info)
-        if (stamp) {
-          scopeWriteTracker(scopeKey).sessionWrite(stamp, info.id, !info.time.archived)
-          if (touchedCortex) globalRuntimeTracker.cortexWrite(stamp, touchedCortex)
-        }
-        // A paused session reaches the client only through snapshots and this
-        // derived field, so fill a status the index holds no event for. A real
-        // status event always wins, mirroring SessionManager.listStatuses.
-        const working = info.working
-        if (working && globalStore.sessionStatus[info.id] === undefined)
-          setGlobalStore("sessionStatus", info.id, reconcile(sessionStatusFromWorking(working)))
+        if (stamp) scopeWriteTracker(scopeKey).sessionWrite(stamp, info.id, !info.time.archived)
         const index = findSessionIndex(store.session, info.id)
+        if (index !== -1 && JSON.stringify(store.session[index]?.history) !== JSON.stringify(info.history)) {
+          setStore("currentTurnChanges", info.id, undefined)
+          invalidateResource(scopeKey, info.id, "current-turn")
+          void loadCurrentTurn(scopeKey, info.id)
+        }
         if (info.time.archived) {
+          setStore("currentTurnChanges", info.id, undefined)
           if (index !== -1) {
             setStore(
               "session",
@@ -1939,31 +2103,6 @@ function createGlobalSync() {
         })
         break
       }
-      case "session.status": {
-        // Handles busy, retry, paused, and idle statuses
-        if (stamp) globalRuntimeTracker.statusWrite(stamp, event.properties.sessionID)
-        // The global index is shared by every Scope and holds only non-idle
-        // sessions, so an idle status deletes the key instead of storing it.
-        if (event.properties.status.type === "idle") {
-          setGlobalStore(
-            "sessionStatus",
-            produce((draft) => {
-              delete draft[event.properties.sessionID]
-            }),
-          )
-          if (store.inbox[event.properties.sessionID]?.length) refreshInbox(scopeKey, event.properties.sessionID)
-          if (
-            globalStore.cortex.some(
-              (task) =>
-                task.sessionID === event.properties.sessionID &&
-                (task.status === "running" || task.status === "queued"),
-            )
-          ) {
-            refreshCortex()
-          }
-        } else setGlobalStore("sessionStatus", event.properties.sessionID, reconcile(event.properties.status))
-        break
-      }
       case "session.inbox.updated": {
         applyResourceEvent(scopeKey, event.properties.sessionID, "inbox", event, () => {
           setStore("inbox", event.properties.sessionID, reconcile(event.properties.items, { key: "id" }))
@@ -1984,6 +2123,18 @@ function createGlobalSync() {
       case "message.updated": {
         const info = internMessage(event.properties.info as Message)
         const sessionID = info.sessionID
+        if (info.role === "user" && info.isRoot) {
+          const index = findSessionIndex(store.session, sessionID)
+          const next = reduceCurrentTurnChanges(
+            store.currentTurnChanges[sessionID],
+            info,
+            store.session[index]?.history,
+          )
+          if (next !== store.currentTurnChanges[sessionID])
+            applyResourceEvent(scopeKey, sessionID, "current-turn", event, () => {
+              setStore("currentTurnChanges", sessionID, reconcile(next))
+            })
+        }
         applyResourceEvent(scopeKey, sessionID, "message", event, () => {
           contextProjectionRevision.invalidate(scopeKey, sessionID)
           // A canonical user-message update proves its inbox item (pre-allocated
@@ -2049,6 +2200,15 @@ function createGlobalSync() {
       case "message.removed": {
         const sessionID = event.properties.sessionID as string
         const messageID = event.properties.messageID as string
+        if (
+          store.currentTurnChanges[sessionID]?.rootID === messageID ||
+          turnRequests.has(JSON.stringify([scopeKey, sessionID]))
+        ) {
+          applyResourceEvent(scopeKey, sessionID, "current-turn", event, () =>
+            setStore("currentTurnChanges", sessionID, undefined),
+          )
+          void loadCurrentTurn(scopeKey, sessionID)
+        }
         applyResourceEvent(scopeKey, sessionID, "message", event, () => {
           contextProjectionRevision.invalidate(scopeKey, sessionID)
           const latestContextMessage = invalidateLatestSessionContextUsageMessage(
@@ -2328,75 +2488,10 @@ function createGlobalSync() {
         setStore("vcs", { branch: event.properties.branch })
         break
       }
-      case "permission.asked": {
-        requestScopes.set(event.properties.sessionID, scopeKey)
-        setGlobalStore(
-          "permission",
-          produce((draft) => {
-            upsertPendingRequest(draft, event.properties)
-          }),
-        )
-        if (stamp) requestTracker(scopeKey).permissionWrite(stamp, event.properties.id)
-        break
-      }
-      case "permission.replied": {
-        setGlobalStore(
-          "permission",
-          produce((draft) => {
-            removePendingRequest(draft, event.properties.sessionID, event.properties.requestID)
-          }),
-        )
-        if (stamp) requestTracker(scopeKey).permissionWrite(stamp, event.properties.requestID)
-        pruneRequestScopes()
-        break
-      }
-      case "question.asked": {
-        const request = event.properties
-        requestScopes.set(request.sessionID, scopeKey)
-        setGlobalStore(
-          "question",
-          produce((draft) => {
-            upsertPendingRequest(draft, request)
-          }),
-        )
-        if (stamp) requestTracker(scopeKey).questionWrite(stamp, request.id)
-        break
-      }
-      case "question.replied":
-      case "question.rejected":
-      case "question.timed_out": {
-        setGlobalStore(
-          "question",
-          produce((draft) => {
-            removePendingRequest(draft, event.properties.sessionID, event.properties.requestID)
-          }),
-        )
-        if (stamp) requestTracker(scopeKey).questionWrite(stamp, event.properties.requestID)
-        pruneRequestScopes()
-        break
-      }
       case "lsp.updated": {
         if (!globalSDK.capabilities.has("lsp")) break
         const sdk = createScopedClient(scopeKey)
         sdk.lsp.status().then((x) => setStore("lsp", x.data ?? []))
-        break
-      }
-      // Cortex events carry the whole visible task set (or one whole task), and
-      // `Cortex.listVisible()` is process-global, so they write the global index
-      // directly. A per-Scope copy would have to be rebuilt per Scope and would
-      // still be evicted.
-      case "cortex.task.created":
-      case "cortex.task.completed": {
-        const task = event.properties.task
-        const index = globalStore.cortex.findIndex((item) => item.id === task.id)
-        if (index < 0) setGlobalStore("cortex", (items) => [...items, task])
-        else setGlobalStore("cortex", index, reconcile(task))
-        if (stamp) globalRuntimeTracker.cortexWrite(stamp, task.id)
-        break
-      }
-      case "cortex.tasks.updated": {
-        setGlobalStore("cortex", reconcile(event.properties.tasks, { key: "id" }))
-        if (stamp) globalRuntimeTracker.cortexReplace(stamp)
         break
       }
       case "agenda.item.created":
@@ -2459,10 +2554,12 @@ function createGlobalSync() {
     })
     if (observed.next) watermarks.set(e.name, observed.next)
     if (observed.epochChanged || observed.gap) {
+      if (e.name !== "global") ensureScopeState(e.name)
       void replayOrResync(e.name, observed.replayFrom)
       return
     }
     if (e.details.type === "server.projection.reset") {
+      if (e.name !== "global") ensureScopeState(e.name)
       void resyncInstance(e.name)
       return
     }
@@ -2753,6 +2850,7 @@ function createGlobalSync() {
       (scopeRecoveryTargets[scopeKey] ?? 0) > (scopeReconnectVersions[scopeKey] ?? 0),
     captureResourceRequest,
     applyResourceResponse,
+    loadCurrentTurn,
     applyResourceMutationResponse,
     invalidateResource,
     capturePartSnapshotRequest,

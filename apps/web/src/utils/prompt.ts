@@ -1,78 +1,16 @@
+import { InputAssistance } from "@ericsanchezok/synergy-util/input-assistance"
 import type { ResourceReference } from "@ericsanchezok/synergy-util/resource-reference"
 import type { AttachmentPart, Part, TextPart } from "@ericsanchezok/synergy-sdk"
 import { sanitizeContextItemsValue, sanitizePromptContextValue, sanitizePromptValue } from "@/context/prompt/sanitize"
-
-type FileSelection = {
-  startLine: number
-  startChar: number
-  endLine: number
-  endChar: number
-}
-
-type TextPromptPart = {
-  type: "text"
-  content: string
-  start: number
-  end: number
-}
-
-type FileAttachmentPart = {
-  type: "file"
-  path: string
-  workspace?: ResourceReference.Workspace
-  content: string
-  start: number
-  end: number
-  selection?: FileSelection
-}
-
-type UploadedAttachmentPart = {
-  type: "attachment"
-  id: string
-  filename: string
-  mime: string
-  url: string
-  metadata?: Record<string, unknown>
-  presentation?: {
-    hidden?: boolean
-    renderer?: "image" | "video" | "audio" | "thumbnail" | "file"
-    size?: "original" | "small" | "medium" | "large"
-    crop?: boolean
-  }
-}
-
-type NoteAttachmentPart = {
-  type: "note"
-  id: string
-  noteId: string
-  title: string
-  content: string
-}
-
-type SessionAttachmentPart = {
-  type: "session"
-  id: string
-  sessionId: string
-  scopeID: string | null
-  legacyDirectory?: string
-  title: string
-  updatedAt?: number
-}
-
-type Prompt = Array<
-  TextPromptPart | FileAttachmentPart | UploadedAttachmentPart | NoteAttachmentPart | SessionAttachmentPart
->
-
-type ContextItem = {
-  type: "file"
-  path: string
-  workspace?: ResourceReference.Workspace
-  selection?: FileSelection
-}
-
-type PromptContextSnapshot = {
-  items: ContextItem[]
-}
+import type {
+  ContextItem,
+  FileAttachmentPart,
+  NoteAttachmentPart,
+  Prompt,
+  PromptContextSnapshot,
+  SessionAttachmentPart,
+  UploadedAttachmentPart,
+} from "@/context/prompt"
 
 function keyForContextItem(item: ContextItem) {
   const startLine = item.selection?.startLine
@@ -125,6 +63,7 @@ export type PromptDraftSnapshot = {
   version: 1
   prompt: Prompt
   context: PromptContextSnapshot
+  assistance?: InputAssistance.Info
 }
 
 export type PromptDraftMetadataMessage = {
@@ -142,6 +81,7 @@ function cloneDraft(snapshot: PromptDraftSnapshot): PromptDraftSnapshot {
     version: 1,
     prompt: sanitizePrompt(snapshot.prompt),
     context: sanitizePromptContext(snapshot.context),
+    ...(snapshot.assistance ? { assistance: snapshot.assistance } : {}),
   }
 }
 
@@ -359,17 +299,20 @@ function restoreLegacyPromptDraft(parts: Part[], opts?: { directory?: string }):
 export function createPromptDraftSnapshot(input: {
   prompt: Prompt
   context: PromptContextSnapshot
+  assistance?: InputAssistance.Info
 }): PromptDraftSnapshot {
   return {
     version: 1,
     prompt: sanitizePrompt(input.prompt),
     context: { items: sanitizeContextItems(input.context.items) },
+    ...(input.assistance ? { assistance: input.assistance } : {}),
   }
 }
 
 export function createSubmitFailureRestoreSnapshot(input: {
   prompt: Prompt
   context: PromptContextSnapshot
+  assistance?: InputAssistance.Info
 }): PromptDraftSnapshot {
   return createPromptDraftSnapshot(input)
 }
@@ -385,8 +328,12 @@ export function extractPromptDraft(input: {
       version: 1,
       prompt: promptDraft.prompt as Prompt,
       context: promptDraft.context as PromptContextSnapshot,
+      assistance: InputAssistance.read(input.message?.metadata) ?? InputAssistance.read(promptDraft),
     })
   }
 
-  return restoreLegacyPromptDraft(input.parts, { directory: input.directory })
+  return {
+    ...restoreLegacyPromptDraft(input.parts, { directory: input.directory }),
+    assistance: InputAssistance.read(input.message?.metadata),
+  }
 }

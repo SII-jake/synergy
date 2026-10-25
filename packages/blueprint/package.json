@@ -52,10 +52,11 @@
     "./superplan/session-env": "./src/superplan/session-env.ts",
     "./superplan/store": "./src/superplan/store.ts",
     "./superplan/types": "./src/superplan/types.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/blueprint",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -75,7 +76,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -95,6 +95,20 @@
     },
     "packages": {
       "@ericsanchezok/synergy-note": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "blueprint",
+          "owner": "blueprint",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Blueprint",
+          "description": "Provide blueprint capabilities.",
+          "component": "blueprint"
+        }
+      ]
     }
   },
   "peerDependencies": {

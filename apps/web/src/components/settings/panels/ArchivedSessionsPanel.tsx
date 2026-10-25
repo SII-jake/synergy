@@ -136,7 +136,7 @@ export function ArchivedSessionsPanel(props: { popoverLayer?: HTMLElement }) {
   const { _ } = useLingui()
   const { fmt } = useLocale()
   const globalSDK = useGlobalSDK()
-  const confirm = useConfirm()
+  const confirm = useConfirm({ class: "settings-control-scope" })
   const [search, setSearch] = createSignal("")
   const [sortBy, setSortBy] = createSignal<SortBy>("archived")
   const [sortDir, setSortDir] = createSignal<SortDir>("desc")
@@ -318,7 +318,7 @@ export function ArchivedSessionsPanel(props: { popoverLayer?: HTMLElement }) {
       <SettingsSection title={_(sectionTitle)} description={_(sectionDescription)}>
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-            <div class="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border-weaker-base bg-surface-raised-base px-3 py-2">
+            <div class="settings-archive-search flex min-w-0 flex-1 items-center gap-2 rounded-xl px-3 py-2">
               <Icon name={getSemanticIcon("action.search")} size="small" class="text-icon-weak-base" />
               <input
                 type="search"
@@ -366,6 +366,7 @@ export function ArchivedSessionsPanel(props: { popoverLayer?: HTMLElement }) {
               <button
                 type="button"
                 class="settings-archive-control-label flex items-center gap-2 text-left text-text-base disabled:cursor-not-allowed disabled:opacity-50"
+                data-settings-surface="plain"
                 disabled={items().length === 0 || busy()}
                 onClick={toggleSelectVisible}
               >
@@ -433,6 +434,7 @@ export function ArchivedSessionsPanel(props: { popoverLayer?: HTMLElement }) {
                           <button
                             type="button"
                             class="mt-0.5 shrink-0"
+                            data-settings-surface="plain"
                             aria-label={`${selected() ? _(deselectLabel) : _(selectLabel)} ${item.title || _(untitledSessionLabel)}`}
                             disabled={busy()}
                             onClick={() => toggleSelected(item)}

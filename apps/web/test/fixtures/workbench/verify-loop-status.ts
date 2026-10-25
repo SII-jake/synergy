@@ -343,8 +343,7 @@ try {
   const peer = (await client.session.create({ scopeID: "home", title: "Loop status peer " + Date.now() }, options)).data
   owned.push(peer.id)
   for (const kind of (process.env.LOOP_KIND ? [process.env.LOOP_KIND] : ["lightloop", "blueprint"]) as (
-    | "lightloop"
-    | "blueprint"
+    "lightloop" | "blueprint"
   )[]) {
     for (const outcome of (["approve", "failed", "cancelled", "cancel-review"] as const).filter(
       (outcome) =>
@@ -385,7 +384,7 @@ try {
         )
         await page.locator("[data-component=loop-status-entry][data-stage=bound]").waitFor()
         await capture("lightloop-" + outcome + "-01-bound")
-        await client.session.promptAsync(
+        await client.session.input(
           {
             sessionID: session.id,
             scopeID: "home",

@@ -34,18 +34,44 @@ export function nativeBounds(rect: Pick<DOMRect, "x" | "y" | "width" | "height">
   return { x: Math.round(rect.x), y: Math.round(rect.y), width, height }
 }
 
+const COVER_CAPTURE_TIMEOUT_MS = 400
+const COVER_SETTLE_MS = 250
+
+type BrowserCover = { pageId: string; url: string; dataUrl: string }
+
+export function shouldCaptureCover(input: {
+  visible: boolean
+  hostReady: boolean
+  hasBounds: boolean
+  page?: { status?: string; isLoading?: boolean; url?: string } | null
+}) {
+  const page = input.page
+  if (!input.visible || !input.hostReady || !input.hasBounds || !page) return false
+  return page.status === "active" && page.isLoading !== true && Boolean(page.url) && page.url !== "about:blank"
+}
+
+export function coverMatchesPage(
+  cover: { pageId: string; url: string } | undefined,
+  page: { id: string; url: string } | null,
+) {
+  return Boolean(cover && page && cover.pageId === page.id && cover.url === page.url)
+}
+
 export function NativeBrowserSurface(props: { container: () => HTMLDivElement | undefined; ownerKey: string }) {
   const active = useViewActivity()
   const browser = useBrowser()
   const dialog = useDialog()
   const platform = usePlatform()
   const workspaceMenuOpen = useContext(WorkbenchSurfaceOverlay)
-  const [cover, setCover] = createSignal<{ pageId: string; url: string; dataUrl: string }>()
+  const [cover, setCover] = createSignal<BrowserCover>()
+  const [coverPending, setCoverPending] = createSignal(false)
   const [bounds, setBounds] = createSignal<ReturnType<typeof nativeBounds>>(null, {
     equals: (left, right) =>
       left?.x === right?.x && left?.y === right?.y && left?.width === right?.width && left?.height === right?.height,
   })
   let disposed = false
+  let captureSequence = 0
+  let activeCapture: { pageId: string; promise: Promise<boolean> } | undefined
 
   const bridge = () => {
     if (browser.presentation()?.kind !== "native") return null
@@ -64,10 +90,66 @@ export function NativeBrowserSurface(props: { container: () => HTMLDivElement | 
         workspaceMenuOpen: workspaceMenuOpen(),
       }),
   )
+  const nativeVisible = createMemo(() => visible() || coverPending())
 
   function syncBounds() {
     const container = props.container()
     setBounds(active() && container ? nativeBounds(container.getBoundingClientRect()) : null)
+  }
+
+  // Native views sit above the renderer; overlays reveal the decoded still already painted underneath.
+  async function captureCover(pageId: string): Promise<boolean> {
+    const pageAction = platform.browserNative?.pageAction
+    if (!pageAction) return false
+    const sequence = ++captureSequence
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const capture = async () => {
+        const result = await pageAction({
+          protocolVersion: BROWSER_PROTOCOL_VERSION,
+          ownerKey: props.ownerKey,
+          pageId,
+          action: { type: "cover" },
+        })
+        if (result.type !== "cover") return
+        const image = new Image()
+        image.src = result.dataUrl
+        await image.decode()
+        return { pageId, url: result.url, dataUrl: result.dataUrl }
+      }
+      const result = await Promise.race([
+        capture().catch(() => undefined),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), COVER_CAPTURE_TIMEOUT_MS)
+        }),
+      ])
+      if (disposed || sequence !== captureSequence || !coverMatchesPage(result, browser.page())) return false
+      setCover(result)
+      return true
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  function requestCover(pageId: string) {
+    if (activeCapture?.pageId === pageId) return activeCapture.promise
+    const promise = captureCover(pageId).catch(() => false)
+    const capture = { pageId, promise }
+    activeCapture = capture
+    void promise.then(
+      () => {
+        if (activeCapture === capture) activeCapture = undefined
+      },
+      () => {
+        if (activeCapture === capture) activeCapture = undefined
+      },
+    )
+    return promise
+  }
+
+  function invalidateCapture(pageId: string) {
+    captureSequence++
+    if (activeCapture?.pageId === pageId) activeCapture = undefined
   }
 
   function reportNativeError(action: "attach" | "resize", pageId: string, error: unknown) {
@@ -81,36 +163,11 @@ export function NativeBrowserSurface(props: { container: () => HTMLDivElement | 
       if (event.pageId !== browser.pageId()) return
       switch (event.type) {
         case "native.cover": {
-          if (!visible()) setCover(event)
+          if (coverMatchesPage(event, browser.page())) setCover(event)
           break
         }
-        case "native.loading": {
-          browser.setPageLoading(event.pageId, true)
-          if (event.url) browser.setPageUrl(event.pageId, event.url)
-          break
-        }
-        case "native.loaded": {
-          browser.setPageLoading(event.pageId, false)
-          if (event.url) browser.setPageUrl(event.pageId, event.url)
-          if (event.title) browser.setPageTitle(event.pageId, event.title)
-          break
-        }
-        case "native.navigated": {
-          browser.setPageUrl(event.pageId, event.url)
-          break
-        }
-        case "native.title": {
-          browser.setPageTitle(event.pageId, event.title)
-          break
-        }
-        case "native.error": {
-          browser.setPageLoading(event.pageId, false)
-          browser.setBrowserError({
-            pageId: event.pageId,
-            severity: "error",
-            message: event.message,
-            code: String(event.code ?? ""),
-          })
+        case "native.page": {
+          browser.upsertPage(event.page)
           break
         }
       }
@@ -134,6 +191,34 @@ export function NativeBrowserSurface(props: { container: () => HTMLDivElement | 
   })
 
   createEffect(() => {
+    const pageId = browser.pageId()
+    const page = browser.page()
+    const native = bridge()
+    if (
+      !active() ||
+      !native?.pageAction ||
+      browser.hostStatus() !== "ready" ||
+      !bounds() ||
+      !pageId ||
+      !page ||
+      visible() ||
+      coverMatchesPage(cover(), page)
+    )
+      return
+
+    let cancelled = false
+    setCoverPending(true)
+    void requestCover(pageId).then(() => {
+      if (!cancelled && browser.pageId() === pageId) setCoverPending(false)
+    })
+    onCleanup(() => {
+      cancelled = true
+      setCoverPending(false)
+      invalidateCapture(pageId)
+    })
+  })
+
+  createEffect(() => {
     const native = bridge()
     const pageId = browser.pageId()
     if (!active() || !native || !pageId) return
@@ -142,7 +227,7 @@ export function NativeBrowserSurface(props: { container: () => HTMLDivElement | 
     let shown = false
     createEffect(() => {
       const rect = bounds()
-      const nextShown = visible() && Boolean(rect)
+      const nextShown = nativeVisible() && Boolean(rect)
       if (!rect && !attached) return
       if (!attached || shown !== nextShown) {
         attached = true
@@ -181,8 +266,27 @@ export function NativeBrowserSurface(props: { container: () => HTMLDivElement | 
   })
 
   createEffect(() => {
-    browser.pageId()
-    if (visible()) setCover(undefined)
+    const pageId = browser.pageId()
+    const page = browser.page()
+    if (!pageId) return
+    const ready = shouldCaptureCover({
+      visible: visible(),
+      hostReady: browser.hostStatus() === "ready",
+      hasBounds: Boolean(bounds()),
+      page,
+    })
+    if (!ready) return
+    if (coverMatchesPage(cover(), page)) return
+    let started = false
+    const timer = setTimeout(() => {
+      if (disposed || !visible() || browser.pageId() !== pageId) return
+      started = true
+      void requestCover(pageId)
+    }, COVER_SETTLE_MS)
+    onCleanup(() => {
+      clearTimeout(timer)
+      if (started) invalidateCapture(pageId)
+    })
   })
 
   onCleanup(() => {
@@ -201,7 +305,7 @@ export function NativeBrowserSurface(props: { container: () => HTMLDivElement | 
 
   return (
     <div class="absolute inset-0" onPointerDown={focusNativeView}>
-      <Show when={!visible() && cover()?.pageId === browser.pageId() && cover()?.url === browser.page()?.url}>
+      <Show when={coverMatchesPage(cover(), browser.page())}>
         <img src={cover()?.dataUrl} alt="" aria-hidden="true" class="pointer-events-none h-full w-full object-fill" />
       </Show>
     </div>

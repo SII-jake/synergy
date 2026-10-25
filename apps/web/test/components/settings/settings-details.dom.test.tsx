@@ -59,10 +59,14 @@ beforeAll(async () => {
     import { DialogProvider } from "@ericsanchezok/synergy-ui/context/dialog"
     import { OverlayLayerProvider } from "@ericsanchezok/synergy-ui/context/overlay-layer"
     import { TextField } from "@ericsanchezok/synergy-ui/text-field"
+    import { Button } from "@ericsanchezok/synergy-ui/button"
+    import { IconButton } from "@ericsanchezok/synergy-ui/icon-button"
     import { MenuField } from "@ericsanchezok/synergy-ui/menu-field"
     import { EmailPanel } from "/@fs/${source}/components/settings/panels/EmailPanel.tsx"
     import { LearningPanel } from "/@fs/${source}/components/settings/panels/LibraryPanels.tsx"
     import { BossModePanel } from "/@fs/${source}/components/settings/panels/BossModePanel.tsx"
+    import { ExperimentsPanel } from "/@fs/${source}/components/settings/panels/ExperimentsPanel.tsx"
+    import { createExperimentsController } from "/@fs/${source}/components/settings/panels/experiments-controller.ts"
     import { ImportPanel } from "/@fs/${source}/components/settings/panels/ImportPanel.tsx"
     import { LanguageToolsPanel } from "/@fs/${source}/components/settings/panels/LanguageToolsPanel.tsx"
     import { ControlProfilePanel } from "/@fs/${source}/components/settings/panels/SafetyPanels.tsx"
@@ -70,6 +74,7 @@ beforeAll(async () => {
     import { SettingsPathRow, SettingsPage } from "/@fs/${source}/components/settings/components/SettingsPrimitives.tsx"
     import { SettingRow } from "/@fs/${source}/components/settings/components/SettingsSettingRow.tsx"
     import { SettingsChoices } from "/@fs/${source}/components/settings/components/SettingsChoices.tsx"
+    import { SegmentPill } from "/@fs/${source}/components/settings/components/SegmentPill.tsx"
     import { ModelRoleRow } from "/@fs/${source}/components/settings/components/ModelRoleRow.tsx"
     import { DeclarativeSettingsForm } from "/@fs/${source}/plugin/components/declarative-settings-form.tsx"
     import { SettingsStepScale } from "/@fs/${source}/components/settings/components/SettingsStepScale.tsx"
@@ -86,11 +91,38 @@ beforeAll(async () => {
     function Fixture() {
       useTheme().setColorScheme(query.get("theme") || "light")
       const [view, setView] = createSignal("email")
+      const experimentState = { failLoad: false, failSave: true, empty: false, selected: ["retained"], writes: [] }
+      const experiments = createExperimentsController({
+        async get() {
+          if (experimentState.failLoad) throw new Error("private load diagnostic")
+          if (experimentState.empty) return []
+          return [
+            ["boss", "Boss", "experimental", "restart", true],
+            ["retained", "Retained feature", "experimental", "restart", false],
+            ["missing", "Missing feature", "experimental", "restart", false],
+            ["live-preview", "Live preview", "experimental", "live", true],
+            ["stable-feature", "Stable feature", "stable", "live", true],
+          ].map(([id, name, maturity, activation, available]) => ({
+            id, available, selected: experimentState.selected.includes(id), enabled: false,
+            pendingRestart: id === "boss" && experimentState.selected.includes(id),
+            reason: available ? undefined : id === "missing" ? "not-installed" : "dependency-unavailable",
+            definition: { id, name, maturity, activation, owner: "fixture", description: "Feature description" },
+          }))
+        },
+        async update(ids) {
+          experimentState.writes.push([...ids])
+          if (experimentState.failSave) throw new Error("private save diagnostic")
+          experimentState.selected = ids
+        },
+      }, { owner: () => "fixture", identity: () => "fixture", visible: () => view() === "experiments" })
+      window.experimentsFixture = Object.assign(experimentState, { reload: () => experiments.load() })
       const [email, setEmail] = createStore(defaultSettingsState().email)
       const [library, setLibrary] = createStore(defaultSettingsState().library)
       const [runtime, setRuntime] = createStore(defaultSettingsState().runtime)
       const [anima, setAnima] = createSignal(false)
       const [choice, setChoice] = createSignal("ask")
+      const [segment, setSegment] = createSignal("balanced")
+      const [displayName, setDisplayName] = createSignal("Fixture gateway")
       const [font, setFont] = createSignal("")
       const [layer, setLayer] = createSignal()
       const [plugin, setPlugin] = createSignal({ mode: "first" })
@@ -99,7 +131,9 @@ beforeAll(async () => {
       const [mcp, setMcp] = createStore({ entries: [{ ...emptyMcp(), key: "Fixture server", type: "remote", url: "https://mcp.example.com/mcp" }], builtins: [{ name: "builtin-fixture", url: "https://mcp.example.com/builtin", status: { status: "uninitialized" }, toggle: true, keyConfigured: false, apiKeyDraft: "", clearApiKey: false }] })
       const views = new Map()
       const expanded = new Map()
-      return <OverlayLayerProvider layer={layer}><div class="settings-panel-frame"><nav><button onClick={() => setView("import")}>Import page</button><button onClick={() => setView("formatter")}>Formatter page</button><button onClick={() => setView("controls")}>Controls page</button><button onClick={() => setView("paths")}>Config files page</button><button onClick={() => setView("profiles")}>Permissions page</button><button onClick={() => setView("models")}>Models page</button><button onClick={() => setView("plugin")}>Plugin page</button><button onClick={() => setView("mcp")}>MCP page</button></nav><main class="settings-panel-content">
+      return <OverlayLayerProvider layer={layer}><Button variant="secondary" data-testid="outside-settings">Outside Settings</Button><div class="settings-panel-frame"><nav><button onClick={() => setView("import")}>Import page</button><button onClick={() => setView("formatter")}>Formatter page</button><button onClick={() => setView("controls")}>Controls page</button><button onClick={() => setView("paths")}>Config files page</button><button onClick={() => setView("profiles")}>Permissions page</button><button onClick={() => setView("models")}>Models page</button><button onClick={() => setView("plugin")}>Plugin page</button><button onClick={() => setView("mcp")}>MCP page</button></nav><main class="settings-panel-content">
+        <button onClick={() => setView("experiments")}>Experiments page</button>
+        <Show when={view() === "experiments"}><ExperimentsPanel controller={experiments} onRetrySave={() => void experiments.save()} /><button onClick={() => void experiments.save()}>Save experiments</button></Show>
         <Show when={view() === "email"}><EmailPanel email={email} onEmailChange={(key, value) => setEmail(key, value)} /></Show>
         <div><button onClick={() => setView("learning")}>Learning page</button><button onClick={() => setAnima(value => !value)}>Toggle Anima</button><button onClick={() => setView("boss")}>Boss page</button></div>
         <Show when={view() === "learning"}><LearningPanel library={library} showAutonomy={anima()} onLibraryChange={(key, value) => setLibrary(key, value)} /></Show>
@@ -109,9 +143,12 @@ beforeAll(async () => {
         <Show when={view() === "paths"}><SettingsPage title="Config Files"><SettingsPathRow compact label="90-channels.jsonc" path={"/fixture/config/" + "long-directory/".repeat(12) + "90-channels.jsonc"} status="Empty" ownedKeys={["channel"]} mergePolicy="merge" /></SettingsPage></Show>
         <Show when={view() === "profiles"}><ControlProfilePanel safety={safety} controlProfiles={[]} onSafetyChange={(key, value) => setSafety(key, value)} /></Show>
         <Show when={view() === "models"}><SettingsPage title="Models"><ModelRoleRow summary={{ id: "primary", field: "model", label: "Primary model", summary: "", fallbackChain: ["model"], usedBy: [], resolvedModel: { providerID: "fixture", modelID: "first", via: "model" } }} value={models.model} draftModels={models} savedModels={models} providers={[{ providerId: "fixture", providerName: "Fixture", models: [{ id: "first", name: "First model", variantKeys: ["low", "high"] }, { id: "second", name: "Second model", variantKeys: [] }] }]} availableVariants={["low", "high"]} popoverLayer={layer()} onChange={(key, value) => setModels(key, value)} onVariantChange={() => {}} /></SettingsPage></Show>
-        <Show when={view() === "plugin"}><SettingsPage title="Plugin settings"><DeclarativeSettingsForm schema={{ properties: { mode: { type: "string", title: "Plugin mode", description: "Choose a plugin mode", enum: ["first", "second"] } } }} values={plugin()} onChange={setPlugin} /><output data-testid="plugin-values">{JSON.stringify(plugin())}</output></SettingsPage></Show>
+        <Show when={view() === "plugin"}><SettingsPage title="Plugin settings"><DeclarativeSettingsForm schema={{ properties: { mode: { type: "string", title: "Plugin mode", description: "Choose a plugin mode", enum: ["first", "second"] }, name: { type: "string", title: "Plugin name" }, count: { type: "number", title: "Plugin count" }, secret: { type: "string", format: "password", title: "Plugin secret" } } }} values={plugin()} onChange={setPlugin} /><output data-testid="plugin-values">{JSON.stringify(plugin())}</output></SettingsPage></Show>
         <Show when={view() === "mcp"}><SettingsViewStateContext.Provider value={{ view: key => views.get(key), setView: (key, value) => views.set(key, value), expanded: key => expanded.get(key), setExpanded: (key, value) => expanded.set(key, value), searchField: () => undefined }}><McpPanel entries={mcp.entries} builtins={mcp.builtins} onAdd={() => setMcp("entries", entries => [...entries, emptyMcp()])} onChange={(index, key, value) => setMcp("entries", index, key, value)} onRemove={index => setMcp("entries", entries => entries.filter((_, i) => i !== index))} /></SettingsViewStateContext.Provider><output hidden data-testid="mcp-patch">{JSON.stringify(buildPatch({ cfg: {}, state: { ...defaultSettingsState("enter"), mcps: mcp }, originalMcps: {} }).mcp)}</output></Show>
         <Show when={view() === "controls"}><div class="ds-page-inner">
+          <div data-testid="neutral-actions"><Button variant="secondary">Check now</Button><Button variant="primary">Save Changes</Button><Button variant="ghost">Cancel</Button><Button disabled>Unavailable action</Button><IconButton icon="check" aria-label="Confirm setting" /><button class="border border-border-base bg-surface-raised-base" onClick={() => setDisplayName("Native action")}>New native action</button></div>
+          <SettingRow title="Display name" description="A name for the connection" trailing={<TextField value={displayName()} onChange={setDisplayName} />} />
+          <SettingRow title="Activity display" trailing={<SegmentPill value={segment()} ariaLabel="Activity display" options={[{ value: "full", label: "Full" }, { value: "balanced", label: "Balanced" }, { value: "minimal", label: "Minimal" }]} onChange={setSegment} />} />
           <SettingRow title="Sending port" description="Use a valid port" stateLabel="Unsaved" trailing={<TextField type="number" validationState="invalid" error="Enter a whole number" value="0" copyable />} />
           <SettingRow title="Policy" description="Requests wait for approval" trailing={<SettingsChoices ariaLabel="Policy" value={choice()} options={[{ value: "ask", label: "Ask" }, { value: "allow", label: "Allow" }, { value: "deny", label: "Deny" }]} onChange={setChoice} />} />
           <SettingRow title="Duration" description="Ordered durations" trailing={<SettingsStepScale ariaLabel="Duration" value="37" options={[{ value: "10", label: "Short" }, { value: "60", label: "Long" }]} onChange={() => {}} />} />
@@ -174,6 +211,72 @@ afterAll(async () => {
   await browser?.close()
   await server?.close()
   if (fixture) await rm(fixture, { recursive: true, force: true })
+})
+
+type ExperimentsFixture = {
+  failLoad: boolean
+  failSave: boolean
+  empty: boolean
+  writes: string[][]
+  reload(): Promise<void>
+}
+
+test("experimental controls retain failed drafts, allow disabling unavailable choices and report restart truthfully", async () => {
+  await page.getByRole("button", { name: "Experiments page", exact: true }).click()
+  const boss = page.getByRole("switch", { name: "Boss mode", exact: true })
+  await boss.waitFor()
+  expect(await page.getByRole("switch", { name: "Stable feature", exact: true }).count()).toBe(0)
+  expect(await page.getByRole("switch", { name: "Missing feature", exact: true }).isDisabled()).toBe(true)
+  expect(await page.getByText("Applies to the next action after saving", { exact: true }).isVisible()).toBe(true)
+  const retained = page.getByRole("switch", { name: "Retained feature", exact: true })
+  expect(await retained.isChecked()).toBe(true)
+  expect(await retained.isEnabled()).toBe(true)
+  await retained.press("Space")
+  await boss.press("Space")
+  expect(await page.getByText("Not saved", { exact: true }).count()).toBe(2)
+  await page.getByRole("button", { name: "Save experiments", exact: true }).click()
+  await page.getByRole("alert").waitFor()
+  expect(await page.getByRole("alert").textContent()).toContain("Your draft is kept.")
+  expect(await boss.isChecked()).toBe(true)
+  expect(await retained.isChecked()).toBe(false)
+  await page.evaluate(() => {
+    ;(window as unknown as { experimentsFixture: ExperimentsFixture }).experimentsFixture.failSave = false
+  })
+  await page.getByRole("button", { name: "Retry", exact: true }).click()
+  await page.getByText("Saved. Restart to apply.", { exact: true }).waitFor()
+  expect(await page.getByRole("alert").count()).toBe(0)
+  expect(await boss.isChecked()).toBe(true)
+  expect(await retained.isDisabled()).toBe(true)
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { experimentsFixture: ExperimentsFixture }).experimentsFixture.writes,
+    ),
+  ).toEqual([["boss"], ["boss"]])
+  expect(errors).toEqual([])
+})
+
+test("experimental feature load failures retry without exposing diagnostics and empty catalogs stay usable", async () => {
+  await page.evaluate(() => {
+    ;(window as unknown as { experimentsFixture: ExperimentsFixture }).experimentsFixture.failLoad = true
+  })
+  await page.getByRole("button", { name: "Experiments page", exact: true }).click()
+  await page.getByRole("alert").waitFor()
+  expect(await page.getByRole("alert").textContent()).toBe("Couldn't load experimental features.")
+  expect(await page.locator("body").textContent()).not.toContain("private load diagnostic")
+  await page.evaluate(() => {
+    ;(window as unknown as { experimentsFixture: ExperimentsFixture }).experimentsFixture.failLoad = false
+  })
+  await page.getByRole("button", { name: "Retry", exact: true }).click()
+  await page.getByRole("switch", { name: "Boss mode", exact: true }).waitFor()
+  expect(await page.getByRole("alert").count()).toBe(0)
+  await page.evaluate(async () => {
+    const fixture = (window as unknown as { experimentsFixture: ExperimentsFixture }).experimentsFixture
+    fixture.empty = true
+    await fixture.reload()
+  })
+  await page.getByText("No experimental features available.", { exact: true }).waitFor()
+  expect(await page.getByRole("switch").count()).toBe(0)
+  expect(errors).toEqual([])
 })
 
 test("Library learning hides Anima controls until selected and restores the retained draft", async () => {
@@ -387,6 +490,86 @@ test("settings controls expose field descriptions, errors, object names and radi
   expect(errors).toEqual([])
 })
 
+test("settings actions, inputs and choices share the borderless menu surface without changing other pages", async () => {
+  for (const theme of ["light", "dark"]) {
+    await page.goto(url + "?theme=" + theme)
+    await page.getByRole("button", { name: "Controls page", exact: true }).click()
+    await page.mouse.move(0, 0)
+    const reference = page.getByRole("button", { name: "Font: System default", exact: true })
+    const background = await reference.evaluate((element) => getComputedStyle(element).backgroundColor)
+    expect(background).not.toBe("rgba(0, 0, 0, 0)")
+    const controls = page.locator(
+      '[data-testid="neutral-actions"] button, .ds-segment-item:not([aria-pressed="true"]), .settings-choice:not([data-checked]) label, [data-component="input"]:not([data-invalid]) [data-slot="input-wrapper"]',
+    )
+    expect(await controls.count()).toBeGreaterThanOrEqual(10)
+    for (const control of await controls.all()) {
+      const style = await control.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return { background: style.backgroundColor, border: style.borderTopWidth, shadow: style.boxShadow }
+      })
+      expect(style).toEqual({ background, border: "0px", shadow: "none" })
+    }
+    const outside = page.getByTestId("outside-settings")
+    expect(await outside.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("1px")
+    expect(await outside.evaluate((element) => getComputedStyle(element).borderTopColor)).toBe("rgba(0, 0, 0, 0)")
+    const input = page.getByRole("textbox", { name: "Display name", exact: true })
+    await input.focus()
+    await input.fill("Edited gateway")
+    expect(await input.inputValue()).toBe("Edited gateway")
+    expect(await input.evaluate((element) => getComputedStyle(element.parentElement!).backgroundColor)).toBe(background)
+    const check = page.getByRole("button", { name: "Check now", exact: true })
+    await check.focus()
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Shift+Tab")
+    expect(await check.evaluate((element) => getComputedStyle(element).backgroundImage)).not.toBe("none")
+    expect(await check.evaluate((element) => getComputedStyle(element).boxShadow)).toBe("none")
+    expect(await page.getByRole("button", { name: "Unavailable action", exact: true }).isDisabled()).toBe(true)
+    await page.getByRole("button", { name: "New native action", exact: true }).click()
+    expect(await input.inputValue()).toBe("Native action")
+    const selected = page.getByRole("button", { name: "Balanced", exact: true })
+    expect(await selected.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(background)
+    expect(await selected.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px")
+    await page.getByRole("button", { name: "Full", exact: true }).click()
+    expect(await page.getByRole("button", { name: "Full", exact: true }).getAttribute("aria-pressed")).toBe("true")
+    expect(await page.getByRole("spinbutton", { name: "Sending port", exact: true }).getAttribute("aria-invalid")).toBe(
+      "true",
+    )
+    expect(await page.getByText("Enter a whole number", { exact: true }).isVisible()).toBe(true)
+    expect(errors).toEqual([])
+  }
+})
+
+test("entity card rows keep their card surface while ordinary settings actions keep the inset fill", async () => {
+  for (const theme of ["light", "dark"]) {
+    await page.goto(url + "?theme=" + theme)
+    await page.mouse.move(0, 0)
+    await page.getByRole("button", { name: "MCP page", exact: true }).click()
+    const card = page.locator(".settings-mcp-card").first()
+    const summary = card.locator(".settings-mcp-summary").first()
+    const resting = await summary.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { background: style.backgroundColor, border: style.borderTopWidth, shadow: style.boxShadow }
+    })
+    expect(resting).toEqual({ background: "rgba(0, 0, 0, 0)", border: "0px", shadow: "none" })
+    const action = page.getByRole("button", { name: "Add server", exact: true })
+    expect(await action.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)")
+
+    const builtin = page.locator(".settings-mcp-card").last().locator(".settings-mcp-summary").first()
+    expect(await builtin.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgba(0, 0, 0, 0)")
+
+    await page.getByRole("button", { name: "Models page", exact: true }).click()
+    const info = page.locator(".settings-model-info-button").first()
+    expect(await info.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgba(0, 0, 0, 0)")
+    const infoHandle = await info.elementHandle()
+    await info.hover()
+    await page.waitForFunction(
+      (element) => getComputedStyle(element!).backgroundColor !== "rgba(0, 0, 0, 0)",
+      infoHandle,
+    )
+    expect(errors).toEqual([])
+  }
+})
+
 test("wide and narrow settings selectors keep the value leading and the chevron trailing", async () => {
   for (const width of [1280, 375, 320]) {
     await page.setViewportSize({ width, height: 800 })
@@ -578,6 +761,22 @@ test("declarative plugin choices share the menu presentation while retaining lab
   expect(await page.getByTestId("plugin-values").textContent()).toBe('{"mode":"second"}')
   expect(await updated.getAttribute("id")).toBe("plugin-setting-mode")
   expect(await updated.getAttribute("aria-describedby")).toContain("plugin-setting-mode-description")
+  await page.mouse.move(0, 0)
+  await updated.evaluate(async (element) => {
+    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished))
+  })
+  const background = await updated.evaluate((element) => getComputedStyle(element).backgroundColor)
+  for (const field of await page.locator(".declarative-settings-form input").all()) {
+    expect(await field.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(background)
+    expect(await field.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px")
+    expect(await field.evaluate((element) => getComputedStyle(element).boxShadow)).toBe("none")
+  }
+  await page.getByLabel("Plugin name", { exact: true }).fill("New integration")
+  await page.getByLabel("Plugin name", { exact: true }).press("Tab")
+  expect(JSON.parse((await page.getByTestId("plugin-values").textContent())!)).toEqual({
+    mode: "second",
+    name: "New integration",
+  })
   expect(errors).toEqual([])
 })
 

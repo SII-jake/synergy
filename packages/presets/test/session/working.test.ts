@@ -122,6 +122,12 @@ describe("SessionWorking", () => {
             const now = Date.now()
             runtime.status = {
               type: "retry",
+              rootID: "root",
+              messageID: "message",
+              phase: "waiting",
+              error: "API error",
+              startedAt: now,
+              canRetry: true,
               attempt: 3,
               message: "API error",
               next: now + 5000,
@@ -362,11 +368,28 @@ describe("SessionWorking", () => {
         const now = Date.now()
         const result = SessionWorking.toStatus({
           status: "retry",
+          rootID: "root",
+          messageID: "message",
+          phase: "waiting",
+          error: "timeout",
+          startedAt: now,
+          canRetry: true,
           attempt: 2,
           message: "timeout",
           next: now,
         })
-        expect(result).toEqual({ type: "retry", attempt: 2, message: "timeout", next: now })
+        expect(result).toEqual({
+          type: "retry",
+          rootID: "root",
+          messageID: "message",
+          phase: "waiting",
+          error: "timeout",
+          startedAt: now,
+          canRetry: true,
+          attempt: 2,
+          message: "timeout",
+          next: now,
+        })
       }))
 
     test("converts paused WorkingInfo to StatusInfo", () =>
@@ -874,11 +897,9 @@ describe("SessionWorking", () => {
 
             const messages = await Session.messages({ sessionID: session.id })
             const completedAssistant = messages.find((m) => m.info.id === completedAssistantID)?.info as
-              | MessageV2.Assistant
-              | undefined
+              MessageV2.Assistant | undefined
             const interruptedAssistant = messages.find((m) => m.info.id === interruptedAssistantID)?.info as
-              | MessageV2.Assistant
-              | undefined
+              MessageV2.Assistant | undefined
             assertExists(completedAssistant)
             assertExists(interruptedAssistant)
             expect(completedAssistant.finish).toBe("stop")
@@ -908,22 +929,13 @@ describe("SessionWorking", () => {
               model: { providerID: "test-provider", modelID: "test-model" },
               time: { created: Date.now() },
             })
-            const brokenPart = {
-              id: Identifier.ascending("part"),
-              sessionID: corrupt.id,
-              messageID: user.id,
-              type: "attachment",
-              mime: "application/octet-stream",
-              url: "data:broken",
-            }
             await Storage.write(
-              StoragePath.messagePart(
+              StoragePath.messageInfo(
                 Identifier.asScopeID(corrupt.scope.id),
                 Identifier.asSessionID(corrupt.id),
                 Identifier.asMessageID(user.id),
-                Identifier.asPartID(brokenPart.id),
               ),
-              brokenPart,
+              { ...user, time: null },
             )
 
             const healthy = await Session.create({ id: Identifier.create("session", false, 2) })
@@ -1012,8 +1024,7 @@ describe("SessionWorking", () => {
 
             const messages = await Session.messages({ sessionID: child.id })
             const stored = messages.find((message) => message.info.id === assistant.id)?.info as
-              | MessageV2.Assistant
-              | undefined
+              MessageV2.Assistant | undefined
             assertExists(stored)
             // Settlement is owned by the delegation's own status change, so the
             // transcript is left exactly as the crash left it.

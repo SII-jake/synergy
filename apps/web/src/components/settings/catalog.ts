@@ -1,3 +1,4 @@
+import { twinCopy } from "../digital-twin/copy"
 import { settingsFieldCopy } from "./settings-field-copy"
 import { MODEL_ROLES } from "./types"
 import type { MessageDescriptor } from "@lingui/core"
@@ -24,6 +25,7 @@ export type SettingsGroup = string
 export const BUILTIN_SETTINGS_IDS = [
   "account",
   "personalize",
+  "digital-twin",
   "general",
   "browser",
   "models",
@@ -50,6 +52,7 @@ export const BUILTIN_SETTINGS_IDS = [
   "lsp",
   "observability",
   "boss",
+  "experiments",
   "import",
   "config-files",
   "archived-sessions",
@@ -92,6 +95,26 @@ const SEARCH_TERMS_COMMENT =
   "Settings search aliases. The vertical bars separate aliases; preserve them in translation."
 
 const BUILTIN_SETTINGS_COPY = {
+  experiments: {
+    label: { id: "settings.experiments.title", message: "Experimental features" },
+    description: {
+      id: "settings.experiments.description",
+      message: "Try features still in development.",
+    },
+    searchTerms: {
+      id: "settings.experiments.searchTerms",
+      message: "experimental | features | kanban | boss | lattice | preview",
+    },
+  },
+  "digital-twin": {
+    label: twinCopy.title,
+    description: twinCopy.description,
+    searchTerms: {
+      id: "settings.catalog.digitalTwin.searchTerms",
+      message: "prediction | next input | writing | digital twin",
+    },
+    rowLabels: [twinCopy.automatic, twinCopy.model],
+  },
   account: {
     label: { id: "settings.catalog.account.label", message: "Account" },
     description: {
@@ -606,6 +629,7 @@ const BUILTIN_SETTINGS_COPY = {
 export const BUILTIN_SETTINGS_SECTIONS: SettingsCatalogSection[] = [
   section("account", "personal", 30, "settings.account", ["holos"]),
   section("personalize", "personal", 20, "settings.personalize"),
+  section("digital-twin", "personal", 30, "digital-twin.main", ["digital-twin"]),
   section("general", "personal", 10, "settings.general", ["general"]),
   section("browser", "personal", 15, "browser.main"),
   section("models", "core", 20, "settings.models", ["models"]),
@@ -635,6 +659,7 @@ export const BUILTIN_SETTINGS_SECTIONS: SettingsCatalogSection[] = [
     visibility: "developer",
   }),
   section("boss", "runtime", 80, "prompt.boss", { domainIds: ["runtime"] }),
+  section("experiments", "system", 60, "settings.experiments", ["features"]),
   section("import", "system", 40, "settings.import"),
   section("config-files", "system", 50, "settings.configFiles"),
   section("archived-sessions", "system", 30, "session.archive"),

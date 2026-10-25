@@ -1,5 +1,6 @@
+import type { LanguageModelV2, ProviderV2 } from "@ai-sdk/provider"
 import { expect, spyOn, test } from "bun:test"
-import { jsonSchema, simulateReadableStream, type JSONSchema7, type LanguageModel, type Provider } from "ai"
+import { jsonSchema, simulateReadableStream, type JSONSchema7 } from "ai"
 import { z } from "zod"
 import { Cortex } from "@ericsanchezok/synergy-harness/cortex"
 import { Identifier } from "@ericsanchezok/synergy-harness/id/id"
@@ -16,16 +17,17 @@ import { ToolRegistry } from "@ericsanchezok/synergy-harness/tool/registry"
 import { Tool } from "@ericsanchezok/synergy-harness/tool/tool"
 import { registerLocalRuntime } from "@ericsanchezok/synergy-local-runtime/register"
 import { MCP } from "../../src"
+import { registerAgentPermissions } from "../../src/agent-permissions"
 import { registerConfig } from "../../src/config-schema"
 import { registerMcpToolSource } from "../../src/tool-source"
 import definitions from "../fixtures/scholight-tools.json"
 
-type FixtureModel = Exclude<LanguageModel, string>
+type FixtureModel = LanguageModelV2
 type ModelRequest = Pick<Parameters<FixtureModel["doStream"]>[0], "prompt" | "tools" | "toolChoice">
 type StreamPart =
   Awaited<ReturnType<FixtureModel["doStream"]>>["stream"] extends ReadableStream<infer Part> ? Part : never
 
-test("deterministic model boundary auto-expands online, executes once and retains exposure through compaction", async () => {
+test("a review child auto-expands MCP, executes once and retains exposure through compaction", async () => {
   const toolID = "mcp__scholight__search_papers"
   const callID = "online-fixture-call"
   const args = { query: "fixture AI literature", strength: "thorough" }
@@ -54,6 +56,7 @@ test("deterministic model boundary auto-expands online, executes once and retain
     source: "builtin",
     requiresWorkspace: false,
     inputSchema: schema,
+    display: { icon: "telescope" },
     tool: {
       description: definitions.find((tool) => tool.name === "search_papers")!.description,
       inputSchema: jsonSchema(schema),
@@ -134,12 +137,13 @@ test("deterministic model boundary auto-expands online, executes once and retain
       async doGenerate() {
         throw new Error("Unexpected non-streaming auxiliary call")
       },
-      async doStream() {
+      async doStream(input) {
+        expect(input.tools ?? []).toEqual([])
         return stream(text("Fixture title."))
       },
     },
   }
-  const sdk: Provider = {
+  const sdk: ProviderV2 = {
     languageModel(id) {
       const model = models[id]
       if (!model) throw new Error(`Unexpected fixture model: ${id}`)
@@ -183,13 +187,14 @@ test("deterministic model boundary auto-expands online, executes once and retain
             },
           },
         },
-        agent: { fixture: { mode: "all", permission: { "*": "allow" }, prompt: "Complete the synthetic task." } },
+        agent: { inspector: { permission: { fixture_compact: "allow" }, prompt: "Complete the synthetic task." } },
       }),
     },
     composition: {
       register() {
         registerLocalRuntime({ environment: false })
         registerConfig()
+        registerAgentPermissions()
         registerMcpToolSource()
         ProviderSdkSource.register(undefined)
         ProviderSdkSource.register({ load: async () => () => sdk, loadSync: () => () => sdk })
@@ -224,12 +229,13 @@ test("deterministic model boundary auto-expands online, executes once and retain
         workspace: null,
         async fn() {
           using source = spyOn(MCP, "toolEntries").mockResolvedValue([entry])
-          const session = await Session.create({ workspace: null })
+          const parent = await Session.create({ workspace: null, controlProfile: "full_access" })
+          const session = await Session.create({ parentID: parent.id })
           expect(session.toolState?.expandedGroups ?? []).not.toContain("online")
           const input = {
             sessionID: session.id,
             messageID: Identifier.ascending("message"),
-            agent: "fixture",
+            agent: "inspector",
             model: { providerID: "online-fixture", modelID: "primary" },
             parts: [{ type: "text" as const, text: "Look up the fixture source, compact the context, then finish." }],
           }
@@ -257,7 +263,7 @@ test("deterministic model boundary auto-expands online, executes once and retain
             const definition = request.tools?.find((tool) => tool.name === toolID)
             expect(definition?.type).toBe("function")
             if (!definition || definition.type !== "function") throw new Error("Online tool missing at model boundary")
-            expect(definition.description).toBe(entry.tool.description)
+            expect(definition.description).toBe(String(entry.tool.description))
             expect(definition.inputSchema).toEqual({
               ...originalSchema,
               properties: {
@@ -284,7 +290,7 @@ test("deterministic model boundary auto-expands online, executes once and retain
                 status: "completed",
                 input: args,
                 output,
-                metadata: expect.objectContaining({ autoExpanded: true }),
+                metadata: expect.objectContaining({ autoExpanded: true, display: { icon: "telescope" } }),
               }),
             }),
           ])

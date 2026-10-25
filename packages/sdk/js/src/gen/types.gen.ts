@@ -10,15 +10,24 @@ export type RuntimeComponentInfo = {
   apiVersion: 1
 }
 
-export type RuntimeCapabilities = {
-  apiVersion: 1
-  hostVersion: string
-  components: Array<RuntimeComponentInfo>
-  features: Array<string>
-  transports?: {
-    displayManifest: 1
-    projection?: "projection-v2"
-  }
+export type FeatureDefinition = {
+  id: string
+  owner: string
+  maturity: "experimental" | "stable"
+  activation: "live" | "restart"
+  name: string
+  description: string
+  component?: string
+}
+
+export type FeatureStatus = {
+  id: string
+  definition?: FeatureDefinition
+  selected: boolean
+  available: boolean
+  enabled: boolean
+  pendingRestart: boolean
+  reason?: "not-installed" | "component-unselected" | "dependency-unavailable" | "restart-required"
 }
 
 export type RuntimeNotReadyError = {
@@ -29,6 +38,18 @@ export type RuntimeShuttingDownError = {
   name: "RuntimeShuttingDown"
   data: {
     message: string
+  }
+}
+
+export type RuntimeCapabilities = {
+  apiVersion: 1
+  hostVersion: string
+  components: Array<RuntimeComponentInfo>
+  features: Array<string>
+  transports?: {
+    displayManifest: 1
+    projection?: "projection-v2"
+    viewDemand?: 1
   }
 }
 
@@ -178,7 +199,7 @@ export type WorktreeInventoryEntry = {
         type: "external"
       }
   bindings?: Array<string>
-  lifecycle?: "active" | "detached" | "gc_candidate" | "deleted"
+  lifecycle?: "active" | "detached" | "gc_candidate" | "released" | "deleted"
   createdAt?: number
   updatedAt?: number
   lastUsedAt?: number
@@ -245,7 +266,7 @@ export type Worktree = {
         type: "external"
       }
   bindings?: Array<string>
-  lifecycle?: "active" | "detached" | "gc_candidate" | "deleted"
+  lifecycle?: "active" | "detached" | "gc_candidate" | "released" | "deleted"
   createdAt?: number
   updatedAt?: number
   lastUsedAt?: number
@@ -1928,6 +1949,9 @@ export type TelemetryResourceSample = {
   cpu?: {
     userMicros?: number
     systemMicros?: number
+    /**
+     * Process CPU time per wall-clock time; 1 is one fully used CPU core and values may exceed 1
+     */
     utilizationRatio?: number
   }
   memory?: {
@@ -2018,13 +2042,7 @@ export type PerfTimelineQuality = {
 }
 
 export type PerfResourceOwnerKind =
-  | "control_plane"
-  | "agent"
-  | "policy"
-  | "plugin"
-  | "browser"
-  | "mcp"
-  | "local_process"
+  "control_plane" | "agent" | "policy" | "plugin" | "browser" | "mcp" | "local_process"
 
 export type PerfResourceRecovery = {
   action: "gc" | "recycle" | "idle_retire" | "close"
@@ -2161,6 +2179,9 @@ export type PerfDashboardSummary = {
     heapTotalBytes?: number
     externalBytes?: number
     arrayBuffersBytes?: number
+    /**
+     * Process CPU time per wall-clock time; 1 is one fully used CPU core and values may exceed 1
+     */
     cpuUtilizationRatio?: number
     eventLoopLagP95Ms?: number
     appReadBytes?: number
@@ -2975,9 +2996,6 @@ export type ChannelInfo = {
   createdAt?: number
 }
 
-/**
- * Endpoint context if created from a session endpoint
- */
 export type SessionEndpoint = {
   kind: "channel"
   channel: ChannelInfo
@@ -2996,6 +3014,9 @@ export type AgendaOrigin = {
    * Workspace captured when the item was created
    */
   workspaceID?: string | null
+  /**
+   * Endpoint context if created from a session endpoint
+   */
   endpoint?: SessionEndpoint
 }
 
@@ -3198,10 +3219,16 @@ export type SessionStatus =
       type: "idle"
     }
   | {
-      type: "retry"
+      rootID: string
+      messageID: string
+      phase: "waiting" | "waiting_provider" | "connecting"
       attempt: number
       message: string
-      next: number
+      error: string
+      startedAt: number
+      next?: number
+      canRetry: boolean
+      type: "retry"
     }
   | {
       type: "busy"
@@ -3480,6 +3507,9 @@ export type SessionCortexDelegation = {
   parentSessionID: string
   parentMessageID: string
   description: string
+  prompt?: string
+  category?: string
+  dagNodeId?: string
   agent: string
   executionRole?: "primary" | "delegated_subagent"
   startedAt: number
@@ -3550,10 +3580,16 @@ export type SessionWorkingInfo =
       activity?: SessionActivity
     }
   | {
-      status: "retry"
+      rootID: string
+      messageID: string
+      phase: "waiting" | "waiting_provider" | "connecting"
       attempt: number
       message: string
-      next: number
+      error: string
+      startedAt: number
+      next?: number
+      canRetry: boolean
+      status: "retry"
     }
   | {
       status: "paused"
@@ -3636,6 +3672,10 @@ export type Session = {
     diffs?: Array<FileDiff>
     diffState?:
       | {
+          status: "live"
+          code?: "incomplete" | "unavailable"
+        }
+      | {
           status: "pending"
           deadlineAt: number
         }
@@ -3696,6 +3736,15 @@ export type Session = {
    */
   agentOverride?: string
   paused?: SessionPaused
+  resume?: {
+    requestID: string
+    rootID?: string
+    itemID: string
+    messageID: string
+    pausedSince?: number
+    created: number
+    state: "queued" | "consumed" | "cancelled"
+  }
   interaction?: SessionInteraction
   lastExchange?: {
     user?: string
@@ -3946,6 +3995,16 @@ export type ProviderProfileMetadata = {
   recommendation?: ProviderRecommendation
 }
 
+export type ProviderConnectionCustomModel = {
+  id: string
+  name?: string
+  context: number
+  output: number
+  toolCall: boolean
+  image: boolean
+  reasoning: boolean
+}
+
 export type ProviderConnection = {
   id: string
   name: string
@@ -3956,6 +4015,8 @@ export type ProviderConnection = {
   configured: boolean
   removable: boolean
   canCreateSibling: boolean
+  protocol?: "openai-completions" | "openai-responses" | "anthropic-messages"
+  models?: Array<ProviderConnectionCustomModel>
 }
 
 export type ProviderAuthHealth = {
@@ -4092,6 +4153,23 @@ export type QuickSwitcherConfig = {
   models?: Array<QuickSwitcherModelConfig>
 }
 
+/**
+ * Next-input prediction: automatic defaults to false; model defaults to the current Session model
+ */
+export type DigitalTwinSettings = {
+  /**
+   * Automatically predict the next input after a completed task (default: false)
+   */
+  automatic?: boolean
+  /**
+   * Prediction model; null or absent follows the current Session
+   */
+  model?: {
+    providerID: string
+    modelID: string
+  } | null
+}
+
 export type ScopeUiPreferences = {
   /**
    * Default model in the format of provider/model, eg anthropic/claude-sonnet-4-5. null clears the role
@@ -4142,6 +4220,7 @@ export type ScopeUiPreferences = {
    * Records that the human accepted the risk of running with Full Access. Set by the confirmation dialog when Full Access is enabled from the UI; it is an awareness record, not a security boundary.
    */
   fullAccessAcknowledged?: boolean
+  digitalTwin?: DigitalTwinSettings
   boss?: {
     enabled?: boolean
   }
@@ -4192,6 +4271,12 @@ export type WorkspaceInfo = {
       [key: string]: unknown
     }
   }
+  recovery?: {
+    provider: string
+    spec: {
+      [key: string]: unknown
+    }
+  }
   content?: {
     revision: number
     manifest: string | null
@@ -4213,7 +4298,7 @@ export type WorkspaceInfo = {
     [key: string]: unknown
   }
   sharedWritableWorkspaceIDs: Array<string>
-  lifecycle: "active" | "deleting" | "deleted"
+  lifecycle: "active" | "deleting" | "released" | "deleted"
   createdAt: number
   updatedAt: number
   [key: string]:
@@ -4226,6 +4311,12 @@ export type WorkspaceInfo = {
         path: string | null
         physicalID?: string
         generation: number
+      }
+    | {
+        provider: string
+        spec: {
+          [key: string]: unknown
+        }
       }
     | {
         provider: string
@@ -4256,6 +4347,7 @@ export type WorkspaceInfo = {
     | Array<string>
     | "active"
     | "deleting"
+    | "released"
     | "deleted"
     | number
     | undefined
@@ -4442,6 +4534,9 @@ export type AgentConfig = {
    */
   maxSteps?: number
   permission?: PermissionConfig
+  /**
+   * Control profile for this agent's enforcement gate
+   */
   controlProfile?: ControlProfileId
   /**
    * Default variant to apply when this agent runs. Overrides the role-level variant. Per-request variant overrides this.
@@ -4961,7 +5056,7 @@ export type SkillsConfig = {
 
 export type WorktreeConfig = {
   /**
-   * Maximum number of managed git worktrees kept before the janitor reclaims the oldest idle ones
+   * Soft limit for materialized managed worktrees; only archived or unreferenced, finished, clean worktrees can be released and restored on demand
    */
   maxManaged?: number
   /**
@@ -6623,6 +6718,12 @@ export type LayoutConfig = "auto" | "stretch"
 
 export type Config = {
   /**
+   * Global experimental feature opt-ins; empty by default. Component changes apply after restart.
+   */
+  features?: {
+    optIn: Array<string>
+  }
+  /**
    * JSON schema reference for configuration validation
    */
   $schema?: string
@@ -6925,6 +7026,9 @@ export type Config = {
   }
   sandbox?: SandboxConfig
   observability?: ObservabilityConfig
+  /**
+   * Default control profile applied to all agents
+   */
   controlProfile?: ControlProfileId
   /**
    * Control profile for sessions created by non-interactive sources (Channels and Agenda) that have no explicit profile of their own. Default: autonomous. Changes apply to sessions created after the change; an existing bound Channel session keeps the profile it was created with.
@@ -7049,6 +7153,7 @@ export type Config = {
     url?: string
   }
   github?: GithubConfig
+  digitalTwin?: DigitalTwinSettings
   email?: EmailConfig
   /**
    * External agent configurations (e.g. codex, claude-code)
@@ -7199,13 +7304,12 @@ export type CommandSummary = {
   hints: Array<string>
 }
 
-export type CortexTask = {
+export type CortexTaskSummary = {
   id: string
   sessionID: string
   parentSessionID: string
   parentMessageID: string
   description: string
-  prompt: string
   agent: string
   model?: {
     providerID: string
@@ -7217,63 +7321,13 @@ export type CortexTask = {
   status: "queued" | "running" | "completed" | "error" | "cancelled" | "interrupted"
   startedAt: number
   completedAt?: number
-  error?: string
   launchFailure?: boolean
   progress?: {
     toolCalls: number
     lastTool?: string
     lastToolStatus?: string
-    lastTitle?: string
-    lastPartId?: string
     lastUpdate: number
-    lastMessage?: string
-    recentTools?: Array<{
-      id: string
-      tool: string
-      status: string
-      title?: string
-      updatedAt: number
-    }>
   }
-  notifyParentOnComplete?: boolean
-  visibility?: "visible" | "hidden"
-  tools?: {
-    [key: string]: boolean
-  }
-  outputConfig?:
-    | {
-        mode?: "summary"
-      }
-    | {
-        mode: "final_response"
-      }
-    | {
-        mode: "structured"
-        schema: {
-          [key: string]: unknown
-        }
-        maxRepairTurns?: 0 | 1 | 2 | 3
-      }
-  output?:
-    | {
-        mode: "summary"
-        value: string
-      }
-    | {
-        mode: "final_response"
-        value: string
-      }
-    | {
-        mode: "structured"
-        value: unknown
-      }
-  owner?: {
-    pluginId: string
-    pluginGeneration: string
-    scopeId: string
-    correlationId: string
-  }
-  timeoutMs?: number
   usage?: {
     inputTokens: number
     outputTokens: number
@@ -7281,7 +7335,6 @@ export type CortexTask = {
     cacheReadTokens: number
     cacheWriteTokens: number
     cost: number
-    accounting?: RolloutAccountingSummary
   }
 }
 
@@ -7375,7 +7428,7 @@ export type ScopeBootstrapResponse = {
     [key: string]: SessionStatus
   }
   sessions?: ScopeBootstrapSessions
-  cortex?: Array<CortexTask>
+  cortex?: Array<CortexTaskSummary>
   _errors?: {
     [key: string]: ScopeBootstrapFieldError
   }
@@ -7418,11 +7471,7 @@ export type ConfigIssue = {
    * Stable machine-readable issue code
    */
   code:
-    | "config.json_syntax"
-    | "config.root_type"
-    | "config.unknown_key"
-    | "config.load_failed"
-    | "config.migration_failed"
+    "config.json_syntax" | "config.root_type" | "config.unknown_key" | "config.load_failed" | "config.migration_failed"
   /**
    * Whether the offending file was moved aside
    */
@@ -7456,6 +7505,7 @@ export type ConfigInstructionsUpdateInput = {
 
 export type ConfigDomainSummary = {
   id:
+    | "features"
     | "general"
     | "models"
     | "providers"
@@ -7472,6 +7522,7 @@ export type ConfigDomainSummary = {
     | "channels"
     | "holos"
     | "github"
+    | "digital-twin"
     | "email"
     | "plugins"
     | "mcp"
@@ -7516,6 +7567,7 @@ export type ConfigExportResult = {
   scopeID: string
   secretsIncluded: boolean
   domains: Array<
+    | "features"
     | "general"
     | "models"
     | "providers"
@@ -7532,6 +7584,7 @@ export type ConfigExportResult = {
     | "channels"
     | "holos"
     | "github"
+    | "digital-twin"
     | "email"
     | "plugins"
     | "mcp"
@@ -7556,9 +7609,7 @@ export type ConfigExportSecretsRejectedError = {
 }
 
 export type ConfigExportBadRequestError =
-  | BadRequestError
-  | ConfigImportProjectScopeRequiredError
-  | ConfigExportSecretsRejectedError
+  BadRequestError | ConfigImportProjectScopeRequiredError | ConfigExportSecretsRejectedError
 
 export type ConfigImportDiagnostic = {
   severity: "warning" | "info"
@@ -7578,6 +7629,7 @@ export type ConfigDomainImportChange = {
 
 export type ConfigDomainImportDomainPlan = {
   id:
+    | "features"
     | "general"
     | "models"
     | "providers"
@@ -7594,6 +7646,7 @@ export type ConfigDomainImportDomainPlan = {
     | "channels"
     | "holos"
     | "github"
+    | "digital-twin"
     | "email"
     | "plugins"
     | "mcp"
@@ -7635,6 +7688,7 @@ export type ConfigImportSourceTooLargeError = {
 export type ConfigDomainImportPlanInput = {
   config: Config
   only?: Array<
+    | "features"
     | "general"
     | "models"
     | "providers"
@@ -7651,6 +7705,7 @@ export type ConfigDomainImportPlanInput = {
     | "channels"
     | "holos"
     | "github"
+    | "digital-twin"
     | "email"
     | "plugins"
     | "mcp"
@@ -7722,6 +7777,7 @@ export type ConfigImportRevisionConflictError = {
   data: {
     message: string
     domains: Array<
+      | "features"
       | "general"
       | "models"
       | "providers"
@@ -7738,6 +7794,7 @@ export type ConfigImportRevisionConflictError = {
       | "channels"
       | "holos"
       | "github"
+      | "digital-twin"
       | "email"
       | "plugins"
       | "mcp"
@@ -7757,6 +7814,7 @@ export type ConfigImportLockedError = {
 export type ConfigDomainImportApplyInput = {
   config: Config
   only?: Array<
+    | "features"
     | "general"
     | "models"
     | "providers"
@@ -7773,6 +7831,7 @@ export type ConfigDomainImportApplyInput = {
     | "channels"
     | "holos"
     | "github"
+    | "digital-twin"
     | "email"
     | "plugins"
     | "mcp"
@@ -8049,6 +8108,99 @@ export type ReviewStateResult = {
   state: ReviewStateValue
 }
 
+export type ContextUsageEstimate = {
+  modelID: string
+  providerID: string
+  contextLimit?: number
+  usableInputLimit?: number
+  categories: {
+    [key: string]: {
+      estimatedTokens: number
+      items: number
+      precision?: "source" | "role"
+    }
+  }
+  estimator:
+    | {
+        kind: "model-tokenizer"
+        encoding?: string
+      }
+    | {
+        kind: "bounded-utf8"
+        sampledCharacters: number
+        truncated: boolean
+      }
+  version: 1
+  capturedAt: number
+}
+
+export type ExecutionContextSnapshot = {
+  sessionID: string
+  callID: string
+  nodeID: string
+  runID: string
+  started: number
+  requestNumber: number
+  roundNumber: number
+  status: "running" | "completed" | "failed" | "cancelled" | "interrupted"
+  modelID: string
+  providerID: string
+  inputTokens: number | null
+  contextLimit: number | null
+  outputTokens: number | null
+  cacheHit: number | null
+  elapsedMs: number | null
+  retries: number
+  usage: {
+    version: 2
+    callID?: string
+    modelID: string
+    providerID: string
+    totalInput: number
+    contextLimit?: number
+    usableInputLimit?: number
+    categories: Array<{
+      category:
+        | "systemInstructions"
+        | "toolDefinitions"
+        | "userMessages"
+        | "injectedContext"
+        | "skills"
+        | "assistantMessages"
+        | "toolResults"
+        | "attachments"
+        | "legacyConversation"
+        | "legacyTools"
+        | "legacyInstructions"
+      precision: "source" | "role" | "legacy"
+      estimatedTokens: number
+      attributedTokens: number
+      items?: number
+    }>
+    overhead: {
+      attributedTokens: number
+    }
+    estimator:
+      | {
+          kind: "model-tokenizer"
+          encoding?: string
+        }
+      | {
+          kind: "bounded-utf8"
+          sampledCharacters: number
+          truncated: boolean
+        }
+    reconciliation: {
+      mode: "residual" | "scaled-down"
+      factor: number
+    }
+    capturedAt: number
+  } | null
+  estimate?: ContextUsageEstimate
+  compactedBefore: boolean
+  requestAvailable: boolean
+}
+
 export type ExecutionTask = {
   sessionID: string
   nodeID: string | null
@@ -8319,15 +8471,7 @@ export type ExecutionSummary = {
     title: string
     started: number
     status:
-      | "running"
-      | "completed"
-      | "failed"
-      | "cancelled"
-      | "interrupted"
-      | "unknown"
-      | "queued"
-      | "paused"
-      | "waiting"
+      "running" | "completed" | "failed" | "cancelled" | "interrupted" | "unknown" | "queued" | "paused" | "waiting"
     elapsedMs: number | null
     elapsedActive: boolean
     elapsedLowerBound: boolean
@@ -8335,7 +8479,7 @@ export type ExecutionSummary = {
   coverage: {
     recorded: number
     messages: number
-    gaps: number
+    gaps: number | null
     partial: boolean
   }
   lanes: Array<{
@@ -8357,98 +8501,56 @@ export type ExecutionSummary = {
   taskInstructions: number
 }
 
-export type ContextUsageEstimate = {
-  modelID: string
-  providerID: string
-  contextLimit?: number
-  usableInputLimit?: number
-  categories: {
-    [key: string]: {
-      estimatedTokens: number
-      items: number
-      precision?: "source" | "role"
+export type ExecutionProjection =
+  | {
+      sessionID: string
+      revision: number
+      previousRevision: number
+      contexts: Array<ExecutionContextSnapshot>
+      contextTotal: number
+      state: "root"
     }
-  }
-  estimator:
-    | {
-        kind: "model-tokenizer"
-        encoding?: string
+  | {
+      sessionID: string
+      revision: number
+      previousRevision: number
+      contexts: Array<ExecutionContextSnapshot>
+      contextTotal: number
+      state: "preparing"
+      progress: {
+        stage: "metadata" | "messages" | "parts"
+        prepared: number
+        total?: number
       }
-    | {
-        kind: "bounded-utf8"
-        sampledCharacters: number
-        truncated: boolean
+    }
+  | {
+      sessionID: string
+      revision: number
+      previousRevision: number
+      contexts: Array<ExecutionContextSnapshot>
+      contextTotal: number
+      state: "failed"
+      error: {
+        kind: string
+        message: string
+        retryable: boolean
       }
-  version: 1
-  capturedAt: number
-}
-
-export type ExecutionContextSnapshot = {
-  sessionID: string
-  callID: string
-  nodeID: string
-  runID: string
-  started: number
-  requestNumber: number
-  roundNumber: number
-  status: "running" | "completed" | "failed" | "cancelled" | "interrupted"
-  modelID: string
-  providerID: string
-  inputTokens: number | null
-  contextLimit: number | null
-  outputTokens: number | null
-  cacheHit: number | null
-  elapsedMs: number | null
-  retries: number
-  usage: {
-    version: 2
-    callID?: string
-    modelID: string
-    providerID: string
-    totalInput: number
-    contextLimit?: number
-    usableInputLimit?: number
-    categories: Array<{
-      category:
-        | "systemInstructions"
-        | "toolDefinitions"
-        | "userMessages"
-        | "injectedContext"
-        | "skills"
-        | "assistantMessages"
-        | "toolResults"
-        | "attachments"
-        | "legacyConversation"
-        | "legacyTools"
-        | "legacyInstructions"
-      precision: "source" | "role" | "legacy"
-      estimatedTokens: number
-      attributedTokens: number
-      items?: number
-    }>
-    overhead: {
-      attributedTokens: number
     }
-    estimator:
-      | {
-          kind: "model-tokenizer"
-          encoding?: string
-        }
-      | {
-          kind: "bounded-utf8"
-          sampledCharacters: number
-          truncated: boolean
-        }
-    reconciliation: {
-      mode: "residual" | "scaled-down"
-      factor: number
+  | {
+      sessionID: string
+      revision: number
+      previousRevision: number
+      contexts: Array<ExecutionContextSnapshot>
+      contextTotal: number
+      state: "ready"
+      summary: ExecutionSummary
+      detailPreviousRevision: number
+      roundSummaries: Array<ExecutionSummary>
+      upserts: Array<ExecutionTrajectoryNode>
+      processUpserts: Array<ExecutionTrajectoryNode>
+      processRemoved: Array<string>
+      removed: Array<string>
     }
-    capturedAt: number
-  } | null
-  estimate?: ContextUsageEstimate
-  compactedBefore: boolean
-  requestAvailable: boolean
-}
 
 export type ExecutionContextHistory = {
   sessionID: string
@@ -8520,15 +8622,7 @@ export type ExecutionNodeDetail = {
   node: ExecutionTrajectoryNode
   execution?: {
     status:
-      | "running"
-      | "completed"
-      | "failed"
-      | "cancelled"
-      | "interrupted"
-      | "unknown"
-      | "queued"
-      | "paused"
-      | "waiting"
+      "running" | "completed" | "failed" | "cancelled" | "interrupted" | "unknown" | "queued" | "paused" | "waiting"
     elapsedMs: number | null
     elapsedActive: boolean
     elapsedLowerBound: boolean
@@ -9839,10 +9933,19 @@ export type SessionForkPointMissingError = {
 }
 
 export type SessionContinueResult = {
-  /**
-   * Whether the drive accepted the session; a paused or already-running session reports false
-   */
   handled: boolean
+  outcome: "accepted" | "already_accepted" | "running" | "idle" | "stale" | "blocked"
+  receipt?: {
+    requestID: string
+    rootID?: string
+    itemID: string
+    messageID: string
+    pausedSince?: number
+    created: number
+    state: "queued" | "consumed" | "cancelled"
+  }
+  status: SessionStatus
+  reason?: string
 }
 
 export type SessionExecutionOwnerUnavailableError = {
@@ -10226,6 +10329,17 @@ export type ExperimentFile = {
   runtime?: ExperimentRuntime
 }
 
+export type InputAssistance = {
+  version: 1
+  proposals: Array<{
+    producer: string
+    proposalID: string
+    generatedFingerprint: string
+    acceptedFingerprint: string
+  }>
+  submittedFingerprint?: string
+}
+
 export type TextPartInput = {
   id?: string
   type: "text"
@@ -10306,6 +10420,10 @@ export type UserMessage = {
     diffs: Array<FileDiff>
     diffState?:
       | {
+          status: "live"
+          code?: "incomplete" | "unavailable"
+        }
+      | {
           status: "pending"
           deadlineAt: number
         }
@@ -10332,6 +10450,14 @@ export type UserMessage = {
         | "size_limit"
         | "read_failed"
     }>
+    diffTotals?: {
+      files: number
+      additions: number
+      deletions: number
+    }
+    diffRevision?: string
+    diffObservedAt?: number
+    diffHasChanges?: boolean
   }
   agent: string
   model: {
@@ -10346,7 +10472,8 @@ export type UserMessage = {
   thinking?: SessionThinkingSelection
   origin?: OriginUser
   metadata?: {
-    [key: string]: unknown
+    assistance?: InputAssistance
+    [key: string]: unknown | InputAssistance | undefined
   }
 }
 
@@ -10947,6 +11074,81 @@ export type SessionFileRestorePreview = {
   }>
 }
 
+export type CurrentTurnChanges = {
+  rootID: string
+  createdAt: number
+  summary?: {
+    title?: string
+    body?: string
+    diffs: Array<FileDiff>
+    diffState?:
+      | {
+          status: "live"
+          code?: "incomplete" | "unavailable"
+        }
+      | {
+          status: "pending"
+          deadlineAt: number
+        }
+      | {
+          status: "ready"
+        }
+      | {
+          status: "partial"
+          code: "timeout" | "git_failure" | "incomplete" | "unknown"
+        }
+      | {
+          status: "error"
+          code: "timeout" | "git_failure" | "incomplete" | "unknown"
+        }
+    diffIssues?: Array<{
+      workspace?: SnapshotWorkspace
+      file?: string
+      code:
+        | "baseline_unavailable"
+        | "capture_failed"
+        | "interrupted"
+        | "legacy_range"
+        | "comparison_failed"
+        | "size_limit"
+        | "read_failed"
+    }>
+    diffTotals?: {
+      files: number
+      additions: number
+      deletions: number
+    }
+    diffRevision?: string
+    diffObservedAt?: number
+    diffHasChanges?: boolean
+  }
+} | null
+
+export type TurnFileComparison = {
+  revision: string
+  files: Array<FileDiff>
+  recording?:
+    | {
+        status: "live"
+        code?: "incomplete" | "unavailable"
+      }
+    | {
+        status: "pending"
+        deadlineAt: number
+      }
+    | {
+        status: "ready"
+      }
+    | {
+        status: "partial"
+        code: "timeout" | "git_failure" | "incomplete" | "unknown"
+      }
+    | {
+        status: "error"
+        code: "timeout" | "git_failure" | "incomplete" | "unknown"
+      }
+}
+
 export type ReviewFileVersions = {
   before: ReviewFileVersion
   after: ReviewFileVersion
@@ -11166,6 +11368,92 @@ export type CortexConcurrencyStatus = {
   queued: number
 }
 
+export type CortexTask = {
+  id: string
+  sessionID: string
+  parentSessionID: string
+  parentMessageID: string
+  description: string
+  prompt: string
+  agent: string
+  model?: {
+    providerID: string
+    modelID: string
+  }
+  executionRole?: "primary" | "delegated_subagent"
+  category?: string
+  dagNodeId?: string
+  status: "queued" | "running" | "completed" | "error" | "cancelled" | "interrupted"
+  startedAt: number
+  completedAt?: number
+  error?: string
+  launchFailure?: boolean
+  progress?: {
+    toolCalls: number
+    lastTool?: string
+    lastToolStatus?: string
+    lastTitle?: string
+    lastPartId?: string
+    lastUpdate: number
+    lastMessage?: string
+    recentTools?: Array<{
+      id: string
+      tool: string
+      status: string
+      title?: string
+      updatedAt: number
+    }>
+  }
+  notifyParentOnComplete?: boolean
+  visibility?: "visible" | "hidden"
+  tools?: {
+    [key: string]: boolean
+  }
+  outputConfig?:
+    | {
+        mode?: "summary"
+      }
+    | {
+        mode: "final_response"
+      }
+    | {
+        mode: "structured"
+        schema: {
+          [key: string]: unknown
+        }
+        maxRepairTurns?: 0 | 1 | 2 | 3
+      }
+  output?:
+    | {
+        mode: "summary"
+        value: string
+      }
+    | {
+        mode: "final_response"
+        value: string
+      }
+    | {
+        mode: "structured"
+        value: unknown
+      }
+  owner?: {
+    pluginId: string
+    pluginGeneration: string
+    scopeId: string
+    correlationId: string
+  }
+  timeoutMs?: number
+  usage?: {
+    inputTokens: number
+    outputTokens: number
+    reasoningTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+    cost: number
+    accounting?: RolloutAccountingSummary
+  }
+}
+
 export type ProviderDirectoryModel = {
   providerID: string
   model: Model
@@ -11183,6 +11471,21 @@ export type ProviderModelLookup = {
   models: Array<ProviderDirectoryModel>
 }
 
+export type ProviderConnectionTestResult = {
+  providerID: string
+  modelID?: string
+  success: boolean
+  durationMs: number
+  error?: {
+    kind: "authentication" | "rate_limit" | "model" | "network" | "timeout" | "unavailable" | "provider"
+    statusCode?: number
+  }
+}
+
+export type ProviderConnectionTestInput = {
+  modelID?: string
+}
+
 export type ProviderConnectionCreateInput = {
   profileID: string
   name: string
@@ -11191,10 +11494,20 @@ export type ProviderConnectionCreateInput = {
   enabled?: boolean
 }
 
+export type ProviderConnectionCustomInput = {
+  id: string
+  name: string
+  endpoint: string
+  protocol: "openai-completions" | "openai-responses" | "anthropic-messages"
+  models: Array<ProviderConnectionCustomModel>
+}
+
 export type ProviderConnectionUpdateInput = {
   name?: string
   endpoint?: string | null
   enabled?: boolean
+  protocol?: "openai-completions" | "openai-responses" | "anthropic-messages"
+  models?: Array<ProviderConnectionCustomModel>
 }
 
 export type ProviderConnectionRemoveResponse = {
@@ -11759,6 +12072,19 @@ export type EnvironmentExecutionInfo = {
   saved?: {
     [key: string]: unknown
   }
+  checkpointFailures?: Array<{
+    mount: {
+      id: string
+      workspaceID: string
+      generation: number
+    }
+    failure: {
+      name: string
+      message: string
+      code?: string
+      completed?: Array<string>
+    }
+  }>
   outputCursor: number
   createdAt: number
   updatedAt: number
@@ -12198,6 +12524,10 @@ export type ExperienceSearchResult = {
   sessionID: string
   scopeID: string
   intent: string
+  /**
+   * First 320 characters of the stored trajectory script
+   */
+  scriptPreview?: string | null
   sourceProviderID: string | null
   sourceModelID: string | null
   rewardStatus: "evaluated" | "pending" | "encoding_failed"
@@ -12218,6 +12548,10 @@ export type ExperienceInfo = {
   sessionID: string
   scopeID: string
   intent: string
+  /**
+   * First 320 characters of the stored trajectory script
+   */
+  scriptPreview?: string | null
   sourceProviderID: string | null
   sourceModelID: string | null
   rewardStatus: "evaluated" | "pending" | "encoding_failed"
@@ -12254,6 +12588,10 @@ export type ExperienceDetailInfo = {
   sessionID: string
   scopeID: string
   intent: string
+  /**
+   * First 320 characters of the stored trajectory script
+   */
+  scriptPreview?: string | null
   sourceProviderID: string | null
   sourceModelID: string | null
   rewardStatus: "evaluated" | "pending" | "encoding_failed"
@@ -12701,6 +13039,40 @@ export type LatticeEvent = {
   }
 }
 
+export type DigitalTwinSourceStamp = {
+  rootID: string
+  assistantID: string
+  scopeID: string
+  sessionID: string
+  model: {
+    providerID: string
+    modelID: string
+  }
+  revision: string
+}
+
+export type DigitalTwinPrediction = {
+  proposalID: string
+  candidate: string
+  stamp: DigitalTwinSourceStamp
+}
+
+export type DigitalTwinFailure = {
+  code: "source_unavailable" | "source_changed" | "model_unavailable" | "cancelled" | "invalid_prediction"
+  message: string
+}
+
+export type SessionCompletionAnchor = {
+  rootID: string
+  assistantID: string
+}
+
+export type DigitalTwinInput = {
+  sessionID: string
+  expected?: SessionCompletionAnchor
+  requestID: string
+}
+
 export type AssetInfo = {
   id: string
   url: string
@@ -12817,6 +13189,18 @@ export type BrowserApiSessionPage = {
   title: string
   isLoading: boolean
   lastActiveAt: number | null
+  navigation?: {
+    id: string
+    generation: number
+    revision: number
+    requestedURL: string
+    phase: "loading" | "committed" | "completed" | "failed" | "stopped"
+    slow: boolean
+    error?: {
+      code: string
+      message: string
+    }
+  }
   profileId: string
   openerId?: string
   createdBySessionID?: string
@@ -12870,7 +13254,7 @@ export type BrowserManageProfile =
     }
 
 export type BrowserAnnotationResponse = {
-  protocolVersion: 7
+  protocolVersion: 8
   annotation: {
     id: string
     pageURL: string
@@ -12886,7 +13270,7 @@ export type BrowserAnnotationResponse = {
 }
 
 export type BrowserAnnotationRequest = {
-  protocolVersion: 7
+  protocolVersion: 8
   pageId: string
   x: number
   y: number
@@ -12897,14 +13281,14 @@ export type BrowserAnnotationRequest = {
 }
 
 export type BrowserDiagnosticsResponse = {
-  protocolVersion: 7
+  protocolVersion: 8
   pageId: string
   action: string
   data: unknown
 }
 
 export type BrowserDiagnosticsRequest = {
-  protocolVersion: 7
+  protocolVersion: 8
   pageId: string
   commandId: string
   action: "console" | "network" | "elements" | "assets" | "downloads" | "clear"
@@ -12913,7 +13297,7 @@ export type BrowserDiagnosticsRequest = {
 
 export type BrowserApiSessionState = {
   type: "session.state"
-  protocolVersion: 7
+  protocolVersion: 8
   ownerKey: string
   status: "empty" | "suspended" | "active" | "failed"
   agentActivities?: Array<{
@@ -12928,7 +13312,7 @@ export type BrowserApiSessionState = {
     completed?: boolean
   }>
   presentation: {
-    protocolVersion: 7
+    protocolVersion: 8
     kind: "native"
     capabilities: {
       native: boolean
@@ -12936,15 +13320,7 @@ export type BrowserApiSessionState = {
     reason: "desktop-local" | "requested"
   } | null
   hostStatus:
-    | "unavailable"
-    | "installing"
-    | "starting"
-    | "pending"
-    | "ready"
-    | "detached"
-    | "restarting"
-    | "idle"
-    | "failed"
+    "unavailable" | "installing" | "starting" | "pending" | "ready" | "detached" | "restarting" | "idle" | "failed"
   seq: number
   epoch: string
   error?: BrowserApiError
@@ -12953,7 +13329,7 @@ export type BrowserApiSessionState = {
 
 export type BrowserControlResponse = {
   type: "control.result"
-  protocolVersion: 7
+  protocolVersion: 8
   result:
     | {
         userChanges?: string
@@ -12968,6 +13344,18 @@ export type BrowserControlResponse = {
           title: string
           isLoading: boolean
           lastActiveAt: number | null
+          navigation?: {
+            id: string
+            generation: number
+            revision: number
+            requestedURL: string
+            phase: "loading" | "committed" | "completed" | "failed" | "stopped"
+            slow: boolean
+            error?: {
+              code: string
+              message: string
+            }
+          }
         }
       }
     | {
@@ -12979,6 +13367,18 @@ export type BrowserControlResponse = {
           title: string
           isLoading: boolean
           lastActiveAt: number | null
+          navigation?: {
+            id: string
+            generation: number
+            revision: number
+            requestedURL: string
+            phase: "loading" | "committed" | "completed" | "failed" | "stopped"
+            slow: boolean
+            error?: {
+              code: string
+              message: string
+            }
+          }
         }
         snapshot?: unknown
         settled?: boolean
@@ -13013,6 +13413,18 @@ export type BrowserControlResponse = {
           title: string
           isLoading: boolean
           lastActiveAt: number | null
+          navigation?: {
+            id: string
+            generation: number
+            revision: number
+            requestedURL: string
+            phase: "loading" | "committed" | "completed" | "failed" | "stopped"
+            slow: boolean
+            error?: {
+              code: string
+              message: string
+            }
+          }
         }
         settled?: boolean
         settleReason?: "networkquiet" | "load" | "none" | "timeout" | "interrupted"
@@ -13031,6 +13443,18 @@ export type BrowserControlResponse = {
           title: string
           isLoading: boolean
           lastActiveAt: number | null
+          navigation?: {
+            id: string
+            generation: number
+            revision: number
+            requestedURL: string
+            phase: "loading" | "committed" | "completed" | "failed" | "stopped"
+            slow: boolean
+            error?: {
+              code: string
+              message: string
+            }
+          }
         }
       }
     | {
@@ -13057,7 +13481,7 @@ export type BrowserControlResponse = {
 
 export type BrowserControlRequest = {
   pageId: string
-  protocolVersion: 7
+  protocolVersion: 8
   command:
     | {
         type: "navigate"
@@ -14035,6 +14459,15 @@ export type EventInstallationUpdateAvailable = {
   }
 }
 
+export type EventSessionRootCompleted = {
+  type: "session.root.completed"
+  properties: {
+    sessionID: string
+    rootID: string
+    assistantID: string
+  }
+}
+
 export type EventSessionUpdated = {
   type: "session.updated"
   properties: {
@@ -14176,6 +14609,7 @@ export type EventMessagePartUpdated = {
   properties: {
     part: Part
     delta?: string
+    summary?: SessionPartSummary
   }
 }
 
@@ -14270,21 +14704,21 @@ export type EventSessionCompacted = {
 export type EventCortexTaskCreated = {
   type: "cortex.task.created"
   properties: {
-    task: CortexTask
+    task: CortexTaskSummary
   }
 }
 
 export type EventCortexTaskCompleted = {
   type: "cortex.task.completed"
   properties: {
-    task: CortexTask
+    task: CortexTaskSummary
   }
 }
 
 export type EventCortexTasksUpdated = {
   type: "cortex.tasks.updated"
   properties: {
-    tasks: Array<CortexTask>
+    tasks: Array<CortexTaskSummary>
   }
 }
 
@@ -15055,6 +15489,11 @@ export type EventExecutionUpdated = {
   }
 }
 
+export type EventExecutionProjection = {
+  type: "execution.projection"
+  properties: ExecutionProjection
+}
+
 export type Event =
   | EventConfigUpdated
   | EventScopeUpdated
@@ -15063,6 +15502,7 @@ export type Event =
   | EventWorkspaceUpdated
   | EventInstallationUpdated
   | EventInstallationUpdateAvailable
+  | EventSessionRootCompleted
   | EventSessionUpdated
   | EventSessionDeleted
   | EventSessionDiff
@@ -15155,6 +15595,7 @@ export type Event =
   | EventIdeInstalled
   | EventReviewStateUpdated
   | EventExecutionUpdated
+  | EventExecutionProjection
 
 export type RenderTarget2 = string
 
@@ -15192,6 +15633,31 @@ export type HostConnectionPeersResponses = {
 }
 
 export type HostConnectionPeersResponse = HostConnectionPeersResponses[keyof HostConnectionPeersResponses]
+
+export type GlobalFeaturesData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/global/features"
+}
+
+export type GlobalFeaturesErrors = {
+  /**
+   * Runtime services are still starting or shutting down
+   */
+  503: RuntimeNotReadyError | RuntimeShuttingDownError
+}
+
+export type GlobalFeaturesError = GlobalFeaturesErrors[keyof GlobalFeaturesErrors]
+
+export type GlobalFeaturesResponses = {
+  /**
+   * Runtime feature catalog
+   */
+  200: Array<FeatureStatus>
+}
+
+export type GlobalFeaturesResponse = GlobalFeaturesResponses[keyof GlobalFeaturesResponses]
 
 export type GlobalCapabilitiesData = {
   body?: never
@@ -16265,16 +16731,7 @@ export type PerformanceTracesListData = {
     limit?: number
     cursor?: string
     kind?:
-      | "request"
-      | "session"
-      | "tool"
-      | "provider"
-      | "runtime"
-      | "storage"
-      | "frontend"
-      | "mcp"
-      | "plugin"
-      | "channel"
+      "request" | "session" | "tool" | "provider" | "runtime" | "storage" | "frontend" | "mcp" | "plugin" | "channel"
     status?: PerfSpanStatus
     minDurationMs?: number
     scopeID?: string
@@ -18314,6 +18771,7 @@ export type ConfigDomainGetData = {
   body?: never
   path: {
     domain:
+      | "features"
       | "general"
       | "models"
       | "providers"
@@ -18330,6 +18788,7 @@ export type ConfigDomainGetData = {
       | "channels"
       | "holos"
       | "github"
+      | "digital-twin"
       | "email"
       | "plugins"
       | "mcp"
@@ -18368,6 +18827,7 @@ export type ConfigDomainUpdateData = {
   body?: ConfigDomainUpdateInput
   path: {
     domain:
+      | "features"
       | "general"
       | "models"
       | "providers"
@@ -18384,6 +18844,7 @@ export type ConfigDomainUpdateData = {
       | "channels"
       | "holos"
       | "github"
+      | "digital-twin"
       | "email"
       | "plugins"
       | "mcp"
@@ -18422,6 +18883,7 @@ export type ConfigDomainOpenData = {
   body?: never
   path: {
     domain:
+      | "features"
       | "general"
       | "models"
       | "providers"
@@ -18438,6 +18900,7 @@ export type ConfigDomainOpenData = {
       | "channels"
       | "holos"
       | "github"
+      | "digital-twin"
       | "email"
       | "plugins"
       | "mcp"
@@ -18484,6 +18947,7 @@ export type ConfigExportData = {
     scopeID?: string
     scope?: ConfigImportScope
     only?:
+      | "features"
       | "general"
       | "models"
       | "providers"
@@ -18500,11 +18964,13 @@ export type ConfigExportData = {
       | "channels"
       | "holos"
       | "github"
+      | "digital-twin"
       | "email"
       | "plugins"
       | "mcp"
       | "voice"
       | Array<
+          | "features"
           | "general"
           | "models"
           | "providers"
@@ -18521,6 +18987,7 @@ export type ConfigExportData = {
           | "channels"
           | "holos"
           | "github"
+          | "digital-twin"
           | "email"
           | "plugins"
           | "mcp"
@@ -19558,6 +20025,50 @@ export type ReviewStateUpdateResponses = {
 }
 
 export type ReviewStateUpdateResponse = ReviewStateUpdateResponses[keyof ReviewStateUpdateResponses]
+
+export type SessionExecutionProjectionData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query: {
+    directory?: string
+    scopeID?: string
+    token: string
+  }
+  url: "/session/{sessionID}/execution/projection"
+}
+
+export type SessionExecutionProjectionErrors = {
+  /**
+   * Invalid execution query
+   */
+  400: unknown
+  /**
+   * Execution evidence was not found in the selected Scope and session
+   */
+  404: unknown
+  /**
+   * Execution computation failed
+   */
+  500: unknown
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type SessionExecutionProjectionError = SessionExecutionProjectionErrors[keyof SessionExecutionProjectionErrors]
+
+export type SessionExecutionProjectionResponses = {
+  /**
+   * Read a captured execution projection
+   */
+  200: ExecutionProjection
+}
+
+export type SessionExecutionProjectionResponse =
+  SessionExecutionProjectionResponses[keyof SessionExecutionProjectionResponses]
 
 export type SessionExecutionSummaryData = {
   body?: never
@@ -21038,8 +21549,52 @@ export type SessionForkResponses = {
 
 export type SessionForkResponse = SessionForkResponses[keyof SessionForkResponses]
 
-export type SessionContinueData = {
+export type SessionRetryRequestData = {
   body?: never
+  path: {
+    sessionID: string
+    messageID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session/{sessionID}/message/{messageID}/retry"
+}
+
+export type SessionRetryRequestErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type SessionRetryRequestError = SessionRetryRequestErrors[keyof SessionRetryRequestErrors]
+
+export type SessionRetryRequestResponses = {
+  /**
+   * Retry result
+   */
+  200: {
+    handled: boolean
+  }
+}
+
+export type SessionRetryRequestResponse = SessionRetryRequestResponses[keyof SessionRetryRequestResponses]
+
+export type SessionContinueData = {
+  body?: {
+    requestID?: string
+    pausedSince?: number
+  }
   path: {
     /**
      * Session ID
@@ -21338,7 +21893,8 @@ export type SessionInputData = {
     agent?: string
     noReply?: boolean
     metadata?: {
-      [key: string]: unknown
+      assistance?: InputAssistance
+      [key: string]: unknown | InputAssistance | undefined
     }
     summary?: {
       title?: string
@@ -21646,7 +22202,8 @@ export type SessionPromptData = {
     agent?: string
     noReply?: boolean
     metadata?: {
-      [key: string]: unknown
+      assistance?: InputAssistance
+      [key: string]: unknown | InputAssistance | undefined
     }
     summary?: {
       title?: string
@@ -22307,79 +22864,6 @@ export type PartUpdateResponses = {
 
 export type PartUpdateResponse = PartUpdateResponses[keyof PartUpdateResponses]
 
-export type SessionPromptAsyncData = {
-  body?: {
-    experiment?: ExperimentFile
-    messageID?: string
-    model?: {
-      providerID: string
-      modelID: string
-    }
-    agent?: string
-    noReply?: boolean
-    metadata?: {
-      [key: string]: unknown
-    }
-    summary?: {
-      title?: string
-    }
-    /**
-     * Per-prompt tool visibility toggle. Does not affect session permissions.
-     */
-    tools?: {
-      [key: string]: boolean
-    }
-    system?: string
-    variant?: string
-    thinking?: SessionThinkingSelection
-    parts: Array<TextPartInput | AttachmentPartInput>
-  }
-  path: {
-    /**
-     * Session ID
-     */
-    sessionID: string
-  }
-  query?: {
-    directory?: string
-    scopeID?: string
-  }
-  url: "/session/{sessionID}/prompt_async"
-}
-
-export type SessionPromptAsyncErrors = {
-  /**
-   * Bad request
-   */
-  400: BadRequestError
-  /**
-   * Not found
-   */
-  404: NotFoundError
-  /**
-   * Conflict
-   */
-  409: {
-    name: string
-    data: unknown
-  }
-  /**
-   * Runtime shutting down
-   */
-  503: RuntimeShuttingDownError
-}
-
-export type SessionPromptAsyncError = SessionPromptAsyncErrors[keyof SessionPromptAsyncErrors]
-
-export type SessionPromptAsyncResponses = {
-  /**
-   * Prompt accepted
-   */
-  204: void
-}
-
-export type SessionPromptAsyncResponse = SessionPromptAsyncResponses[keyof SessionPromptAsyncResponses]
-
 export type SessionCommandData = {
   body?: {
     experiment?: ExperimentFile
@@ -22681,6 +23165,130 @@ export type SessionFilesPreviewResponses = {
 
 export type SessionFilesPreviewResponse = SessionFilesPreviewResponses[keyof SessionFilesPreviewResponses]
 
+export type SessionFilesCurrentData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session/{sessionID}/files/current"
+}
+
+export type SessionFilesCurrentErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type SessionFilesCurrentError = SessionFilesCurrentErrors[keyof SessionFilesCurrentErrors]
+
+export type SessionFilesCurrentResponses = {
+  /**
+   * Current root summary
+   */
+  200: CurrentTurnChanges
+}
+
+export type SessionFilesCurrentResponse = SessionFilesCurrentResponses[keyof SessionFilesCurrentResponses]
+
+export type SessionFilesComparisonData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query: {
+    directory?: string
+    scopeID?: string
+    messageID: string
+    revision?: string
+  }
+  url: "/session/{sessionID}/files/comparison"
+}
+
+export type SessionFilesComparisonErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Conflict
+   */
+  409: {
+    name: string
+    data: unknown
+  }
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type SessionFilesComparisonError = SessionFilesComparisonErrors[keyof SessionFilesComparisonErrors]
+
+export type SessionFilesComparisonResponses = {
+  /**
+   * Complete file metadata and leased revision
+   */
+  200: TurnFileComparison
+}
+
+export type SessionFilesComparisonResponse = SessionFilesComparisonResponses[keyof SessionFilesComparisonResponses]
+
+export type SessionFilesReleaseData = {
+  body?: never
+  path: {
+    sessionID: string
+    revision: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/session/{sessionID}/files/comparison/{revision}"
+}
+
+export type SessionFilesReleaseErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404: NotFoundError
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type SessionFilesReleaseError = SessionFilesReleaseErrors[keyof SessionFilesReleaseErrors]
+
+export type SessionFilesReleaseResponses = {
+  /**
+   * Reader released
+   */
+  200: boolean
+}
+
+export type SessionFilesReleaseResponse = SessionFilesReleaseResponses[keyof SessionFilesReleaseResponses]
+
 export type SessionFilesDiffData = {
   body?: never
   path: {
@@ -22693,6 +23301,7 @@ export type SessionFilesDiffData = {
     workspaceID: string
     generation: number
     file: string
+    revision?: string
   }
   url: "/session/{sessionID}/files/diff"
 }
@@ -22742,6 +23351,7 @@ export type SessionFilesVersionsData = {
     workspaceID: string
     generation: number
     file: string
+    revision?: string
   }
   url: "/session/{sessionID}/files/versions"
 }
@@ -23811,7 +24421,7 @@ export type CortexListResponses = {
   /**
    * List of tasks
    */
-  200: Array<CortexTask>
+  200: Array<CortexTaskSummary>
 }
 
 export type CortexListResponse = CortexListResponses[keyof CortexListResponses]
@@ -23852,6 +24462,8 @@ export type CortexGetData = {
   query?: {
     directory?: string
     scopeID?: string
+    parentSessionID?: string
+    sessionID?: string
   }
   url: "/cortex/tasks/{taskID}"
 }
@@ -23890,6 +24502,8 @@ export type CortexOutputData = {
   query?: {
     directory?: string
     scopeID?: string
+    parentSessionID?: string
+    sessionID?: string
   }
   url: "/cortex/tasks/{taskID}/output"
 }
@@ -24007,14 +24621,14 @@ export type CommandListResponse = CommandListResponses[keyof CommandListResponse
 export type ProviderCatalogPageData = {
   body?: never
   path?: never
-  query: {
+  query?: {
     directory?: string
     scopeID?: string
     cursor?: string
     limit?: number
     query?: string
     providerID?: string
-    connectedOnly: boolean
+    connectedOnly?: boolean
   }
   url: "/provider/catalog-page"
 }
@@ -24113,6 +24727,40 @@ export type ProviderListResponses = {
 
 export type ProviderListResponse2 = ProviderListResponses[keyof ProviderListResponses]
 
+export type ProviderConnectionTestData = {
+  body?: ProviderConnectionTestInput
+  path: {
+    providerID: string
+  }
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/provider/connections/{providerID}/test"
+}
+
+export type ProviderConnectionTestErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type ProviderConnectionTestError = ProviderConnectionTestErrors[keyof ProviderConnectionTestErrors]
+
+export type ProviderConnectionTestResponses = {
+  /**
+   * Observed model request result
+   */
+  200: ProviderConnectionTestResult
+}
+
+export type ProviderConnectionTestResponse = ProviderConnectionTestResponses[keyof ProviderConnectionTestResponses]
+
 export type ProviderConnectionCreateData = {
   body?: ProviderConnectionCreateInput
   path?: never
@@ -24145,6 +24793,40 @@ export type ProviderConnectionCreateResponses = {
 
 export type ProviderConnectionCreateResponse =
   ProviderConnectionCreateResponses[keyof ProviderConnectionCreateResponses]
+
+export type ProviderConnectionCreateCustomData = {
+  body?: ProviderConnectionCustomInput
+  path?: never
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/provider/connections/custom"
+}
+
+export type ProviderConnectionCreateCustomErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Runtime shutting down
+   */
+  503: RuntimeShuttingDownError
+}
+
+export type ProviderConnectionCreateCustomError =
+  ProviderConnectionCreateCustomErrors[keyof ProviderConnectionCreateCustomErrors]
+
+export type ProviderConnectionCreateCustomResponses = {
+  /**
+   * Custom provider connection created
+   */
+  200: ProviderConnection
+}
+
+export type ProviderConnectionCreateCustomResponse =
+  ProviderConnectionCreateCustomResponses[keyof ProviderConnectionCreateCustomResponses]
 
 export type ProviderConnectionRemoveData = {
   body?: never
@@ -29042,6 +29724,48 @@ export type LatticeRunApproveResponses = {
 }
 
 export type LatticeRunApproveResponse = LatticeRunApproveResponses[keyof LatticeRunApproveResponses]
+
+export type DigitalTwinPredictNextInputData = {
+  body?: DigitalTwinInput
+  path?: never
+  query?: {
+    directory?: string
+    scopeID?: string
+  }
+  url: "/digital-twin/predict-next-input"
+}
+
+export type DigitalTwinPredictNextInputErrors = {
+  /**
+   * Prediction unavailable
+   */
+  408: DigitalTwinFailure
+  /**
+   * Prediction unavailable
+   */
+  409: DigitalTwinFailure
+  /**
+   * Prediction unavailable
+   */
+  502: DigitalTwinFailure
+  /**
+   * Prediction unavailable
+   */
+  503: DigitalTwinFailure | RuntimeShuttingDownError
+}
+
+export type DigitalTwinPredictNextInputError =
+  DigitalTwinPredictNextInputErrors[keyof DigitalTwinPredictNextInputErrors]
+
+export type DigitalTwinPredictNextInputResponses = {
+  /**
+   * One editable prediction
+   */
+  200: DigitalTwinPrediction
+}
+
+export type DigitalTwinPredictNextInputResponse =
+  DigitalTwinPredictNextInputResponses[keyof DigitalTwinPredictNextInputResponses]
 
 export type AssetUploadData = {
   body?: {

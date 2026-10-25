@@ -1778,10 +1778,6 @@ msgid "app.browser.empty.ready"
 msgstr "浏览器已就绪"
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
-msgid "app.browser.empty.waiting"
-msgstr "正在等待浏览器页面。"
-
-#. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.error.bootstrapFailed"
 msgstr "无法加载浏览器会话"
 
@@ -1835,7 +1831,7 @@ msgstr "浏览器控件"
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.menu.followAgent"
-msgstr "跟随智能体"
+msgstr "查看智能体页面"
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.menu.open"
@@ -1864,10 +1860,6 @@ msgstr "正在恢复原生浏览器…"
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.native.recoveryFailed"
 msgstr "原生浏览器恢复失败"
-
-#. ── Browser ──────────────────────────────────────────────────────────────────
-msgid "app.browser.native.recoveryHint"
-msgstr "Synergy 正在重新连接浏览器，也可以立即重试。"
 
 #. ── Address bar ──
 msgid "app.browser.nav.back"
@@ -1948,10 +1940,6 @@ msgstr "远程浏览器文本输入"
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.resume"
 msgstr "恢复页面"
-
-#. ── Browser ──────────────────────────────────────────────────────────────────
-msgid "app.browser.resumeHint"
-msgstr "恢复后会使用此页面的身份重新加载网址，未保存的表单不会恢复。"
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.retry"
@@ -2398,7 +2386,7 @@ msgstr "连接提供商"
 
 #. ── Dialogs ──────────────────────────────────────────────────────────────────
 msgid "app.dialog.model.description"
-msgstr "为当前会话选择可快速切换的模型。"
+msgstr "为当前会话选择可用模型。"
 
 #. ── Dialogs ──────────────────────────────────────────────────────────────────
 msgid "app.dialog.model.search"
@@ -4431,10 +4419,6 @@ msgid "app.library.experience.visits"
 msgstr "已使用 {visits} 次"
 
 #. js-lingui-explicit-id
-msgid "app.library.home.empty"
-msgstr "你的记忆和经验将在这里显示。"
-
-#. js-lingui-explicit-id
 msgid "app.library.home.groupFailed"
 msgstr "无法刷新{group}，其他结果仍然可用。"
 
@@ -4445,10 +4429,6 @@ msgstr "正在加载知识库…"
 #. js-lingui-explicit-id
 msgid "app.library.home.noMatches"
 msgstr "没有匹配结果"
-
-#. js-lingui-explicit-id
-msgid "app.library.home.recent"
-msgstr "最近更新"
 
 #. js-lingui-explicit-id
 msgid "app.library.memory.allCategories"
@@ -4513,10 +4493,6 @@ msgstr "经验"
 #. js-lingui-explicit-id
 msgid "app.library.nav.experiencesCount"
 msgstr "经验 {count}"
-
-#. js-lingui-explicit-id
-msgid "app.library.nav.home"
-msgstr "概览"
 
 #. js-lingui-explicit-id
 msgid "app.library.nav.memories"
@@ -4605,10 +4581,6 @@ msgstr "选择全部"
 #. js-lingui-explicit-id
 msgid "app.library.skills.card.compatLabel"
 msgstr "{level} 兼容性"
-
-#. js-lingui-explicit-id
-msgid "app.library.skills.card.diagnosticsCount"
-msgstr "{count, plural, one {# 条诊断} other {# 条诊断}}"
 
 #. js-lingui-explicit-id
 msgid "app.library.skills.card.openDetails"
@@ -4715,16 +4687,16 @@ msgid "app.library.skills.diagnostics.failed"
 msgstr "{count, plural, other {# 个技能无法加载}}"
 
 #. js-lingui-explicit-id
-msgid "app.library.skills.diagnostics.failedGroup"
-msgstr "无法加载"
-
-#. js-lingui-explicit-id
-msgid "app.library.skills.diagnostics.shadowed"
-msgstr "{count, plural, other {# 个技能被遮蔽}}"
+msgid "app.library.skills.diagnostics.overridden"
+msgstr "{count, plural, other {# 个同名技能覆盖}}"
 
 #. js-lingui-explicit-id
 msgid "app.library.skills.diagnostics.shadowedGroup"
 msgstr "被遮蔽"
+
+#. js-lingui-explicit-id
+msgid "app.library.skills.diagnostics.title"
+msgstr "来源与兼容性说明"
 
 #. js-lingui-explicit-id
 msgid "app.library.skills.empty.hint"
@@ -5974,7 +5946,7 @@ msgstr "本地浏览器样本"
 #. Runtime Lingui descriptors for performance host labels and wrappers.
  *  Translate at use time via `useLingui()._(descriptor)`.
 msgid "app.performance.chart.cpu.desc"
-msgstr "来自运行时时间线桶的 CPU 平均百分比和事件循环 p95 延迟"
+msgstr "进程 CPU 平均使用率（100% 表示占满一个 CPU 核心，可超过 100%）和事件循环 p95 延迟"
 
 #. chart descriptions
 msgid "app.performance.chart.cpu.title"
@@ -6203,7 +6175,7 @@ msgstr "测量值：{value}"
 
 #. js-lingui-explicit-id
 msgid "app.performance.issue.occurrences"
-msgstr "发生 {count} 次 · 最近出现于 {time}"
+msgstr "累计发生 {count} 次 · 最近出现于 {time}"
 
 #. js-lingui-explicit-id
 msgid "app.performance.issue.requestFailed"
@@ -6236,6 +6208,10 @@ msgstr "工具执行较慢"
 #. js-lingui-explicit-id
 msgid "app.performance.issue.slowTurn"
 msgstr "会话轮次较慢"
+
+#. js-lingui-explicit-id
+msgid "app.performance.issue.stalledTool"
+msgstr "工具执行停滞"
 
 #. js-lingui-explicit-id
 msgid "app.performance.issue.storageFailed"
@@ -8194,6 +8170,14 @@ msgid "app.provider.toast.reconnected"
 msgstr "已重新连接"
 
 #. js-lingui-explicit-id
+msgid "app.provider.toast.saved"
+msgstr "凭据已保存"
+
+#. js-lingui-explicit-id
+msgid "app.provider.toast.untested"
+msgstr "凭据已保存。请点击“测试连接”验证模型请求。"
+
+#. js-lingui-explicit-id
 msgid "app.rawMessages.back"
 msgstr "消息"
 
@@ -8306,6 +8290,14 @@ msgid "app.rawMessages.title"
 msgstr "原始消息"
 
 #. js-lingui-explicit-id
+msgid "app.reference.assetMissing"
+msgstr "该附件已不在存储中。"
+
+#. js-lingui-explicit-id
+msgid "app.reference.assetSource"
+msgstr "附件"
+
+#. js-lingui-explicit-id
 msgid "app.reference.browserUnavailable"
 msgstr "应用内浏览器正在重新连接。你可以重试，或在系统浏览器中打开此链接。"
 
@@ -8318,8 +8310,20 @@ msgid "app.reference.copy"
 msgstr "复制引用"
 
 #. js-lingui-explicit-id
+msgid "app.reference.fileIgnored"
+msgstr "该路径已被排除在工作区之外，无法打开。"
+
+#. js-lingui-explicit-id
+msgid "app.reference.fileMissing"
+msgstr "该文件已不存在。"
+
+#. js-lingui-explicit-id
 msgid "app.reference.fileSource"
 msgstr "工作区文件"
+
+#. js-lingui-explicit-id
+msgid "app.reference.imageSource"
+msgstr "图片"
 
 #. js-lingui-explicit-id
 msgid "app.reference.invalid"
@@ -8343,7 +8347,11 @@ msgstr "原工作区不可用，请选择工作区来打开这条引用。"
 
 #. js-lingui-explicit-id
 msgid "app.reference.open"
-msgstr "打开引用"
+msgstr "打开"
+
+#. js-lingui-explicit-id
+msgid "app.reference.openAttachment"
+msgstr "打开文件"
 
 #. js-lingui-explicit-id
 msgid "app.reference.openBrowser"
@@ -8362,8 +8370,16 @@ msgid "app.reference.openFile"
 msgstr "在文件中打开"
 
 #. js-lingui-explicit-id
+msgid "app.reference.openImage"
+msgstr "打开图片"
+
+#. js-lingui-explicit-id
 msgid "app.reference.openNote"
 msgstr "在笔记中打开"
+
+#. js-lingui-explicit-id
+msgid "app.reference.openWebsite"
+msgstr "打开网页"
 
 #. js-lingui-explicit-id
 msgid "app.reference.outsideWorkspace"
@@ -8375,11 +8391,11 @@ msgstr "引用的页码超出了文档范围，已显示最后一页。"
 
 #. js-lingui-explicit-id
 msgid "app.reference.previewSignIn"
-msgstr "请打开此页面以查看需要登录的内容。"
+msgstr "需要登录"
 
 #. js-lingui-explicit-id
 msgid "app.reference.previewUnavailable"
-msgstr "暂无预览，你仍可打开这条引用。"
+msgstr "暂无预览"
 
 #. js-lingui-explicit-id
 msgid "app.reference.searchWorkspace"
@@ -8754,12 +8770,32 @@ msgid "app.shell.mobile.nav.projects"
 msgstr "项目"
 
 #. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.nav.search"
+msgstr "搜索会话"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
 msgid "app.shell.mobile.nav.tools"
 msgstr "工具"
+
+#. js-lingui-explicit-id
+msgid "app.shell.mobile.panels.label"
+msgstr "工作区面板"
 
 #. ── App Shell ────────────────────────────────────────────────────────────────
 msgid "app.shell.mobile.session.empty"
 msgstr "暂无会话"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.session.group.earlier"
+msgstr "更早"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.session.group.pinned"
+msgstr "置顶"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.session.group.today"
+msgstr "今天"
 
 #. ── App Shell ────────────────────────────────────────────────────────────────
 msgid "app.shell.mobile.session.new"
@@ -10660,6 +10696,66 @@ msgstr "另存为…"
 msgid "browser.downloads.waiting"
 msgstr "待确认"
 
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.action"
+msgstr "页面操作未完成"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.address"
+msgstr "无法找到该网站。请检查地址后重试。"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.certificate"
+msgstr "无法建立安全连接。请检查网站地址以及设备的日期和时间。"
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.copyDetails"
+msgstr "复制错误详情"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.denied"
+msgstr "当前浏览器权限不允许打开此地址。"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.details"
+msgstr "诊断详情"
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.dismiss"
+msgstr "关闭提示"
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.errorDetails"
+msgstr "错误详情"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.offline"
+msgstr "网络似乎已断开。请检查连接后重试此页面。"
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.page"
+msgstr "页面未能加载"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.proxy"
+msgstr "代理连接失败。请检查代理设置后重试。"
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.reload"
+msgstr "重新加载"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.request"
+msgstr "页面未能完成此请求。请检查页面后重试。"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.unavailable"
+msgstr "浏览器页面暂不可用。请重试打开。"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.uncertain"
+msgstr "操作等待时间过长。页面仍然可用，请先检查页面，再决定是否重试。"
+
 #. js-lingui-explicit-id
 msgid "browser.identities.access"
 msgstr "访问"
@@ -10761,6 +10857,10 @@ msgid "browser.import.access"
 msgstr "未获得访问权限。请重新授权，或选择导出的文件。"
 
 #. js-lingui-explicit-id
+msgid "browser.import.busy"
+msgstr "来源数据持续变化，请重试。若仍无法导入，请退出来源浏览器后重试。"
+
+#. js-lingui-explicit-id
 msgid "browser.import.choose"
 msgstr "选择文件并导入"
 
@@ -10771,6 +10871,10 @@ msgstr "网站登录状态和偏好设置"
 #. js-lingui-explicit-id
 msgid "browser.import.cookies"
 msgstr "Cookie"
+
+#. js-lingui-explicit-id
+msgid "browser.import.corrupt"
+msgstr "浏览器数据未通过完整性检查。请重试，或使用导出的文件。"
 
 #. js-lingui-explicit-id
 msgid "browser.import.desktopUnavailable"
@@ -10813,6 +10917,10 @@ msgid "browser.import.importing"
 msgstr "正在导入…"
 
 #. js-lingui-explicit-id
+msgid "browser.import.limit"
+msgstr "所选数据超出导入限制，请使用较小的导出文件。"
+
+#. js-lingui-explicit-id
 msgid "browser.import.loading"
 msgstr "正在查找浏览器…"
 
@@ -10823,6 +10931,10 @@ msgstr "Mac 可能会请求访问权限。导入的密码会在此设备上加�
 #. js-lingui-explicit-id
 msgid "browser.import.locked"
 msgstr "请使用非临时浏览器配置，并解锁系统密码存储。"
+
+#. js-lingui-explicit-id
+msgid "browser.import.notImported"
+msgstr "导入失败"
 
 #. js-lingui-explicit-id
 msgid "browser.import.options"
@@ -10886,11 +10998,15 @@ msgstr "导入已停止，已经导入的条目已保留。"
 
 #. js-lingui-explicit-id
 msgid "browser.import.unavailable"
-msgstr "无法读取这些数据。请退出来源浏览器后重试，或使用导出的文件。"
+msgstr "来源数据已不可用。请重新选择浏览器，或使用导出的文件。"
 
 #. js-lingui-explicit-id
 msgid "browser.import.unsupported"
 msgstr "此来源不支持"
+
+#. js-lingui-explicit-id
+msgid "browser.import.unsupportedData"
+msgstr "暂不支持此浏览器数据的格式或加密方式，请使用导出的文件。"
 
 #. ── Tool label descriptors (ICU plural count labels) ─────────────────
 msgid "browser.label.assets"
@@ -10919,6 +11035,18 @@ msgstr "超时"
 #. ── Tool label descriptors (ICU plural count labels) ─────────────────
 msgid "browser.label.unsettled"
 msgstr "未稳定"
+
+#. js-lingui-explicit-id
+msgid "browser.navigation.opening"
+msgstr "正在打开页面…"
+
+#. js-lingui-explicit-id
+msgid "browser.navigation.slow"
+msgstr "页面加载较慢，你可以继续等待或停止加载。"
+
+#. js-lingui-explicit-id
+msgid "browser.navigation.stop"
+msgstr "停止加载"
 
 #. js-lingui-explicit-id
 msgid "browser.page.back"
@@ -11016,7 +11144,7 @@ msgstr "URL"
 msgid "browser.summary.value-length"
 msgstr "输入长度"
 
-#. js-lingui-explicit-id
+#. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "browser.tab.copyAddress"
 msgstr "复制页面地址"
 
@@ -12005,6 +12133,70 @@ msgid "diff.preview-truncated"
 msgstr "预览已截断"
 
 #. js-lingui-explicit-id
+msgid "digitalTwin.composer.dismiss"
+msgstr "关闭预测提示"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.composer.predict"
+msgstr "预测下一条输入"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.composer.predicting"
+msgstr "正在预测下一条输入…"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.composer.unavailable"
+msgstr "预测暂不可用，请重试。"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.composing"
+msgstr "输入结束后可用"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.draft"
+msgstr "清空草稿后可预测下一条输入"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.mode"
+msgstr "仅在普通写作模式下可用"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.pending"
+msgstr "请先完成附件与待处理项"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.reply"
+msgstr "回复正常结束后可用"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.turn"
+msgstr "本轮结束后可用"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.view"
+msgstr "当前视图不支持预测"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.automatic"
+msgstr "自动预测下一条输入"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.description"
+msgstr "持续学习你如何思考与表达。"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.follow"
+msgstr "跟随当前会话模型"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.model"
+msgstr "预测模型"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.title"
+msgstr "数字分身"
+
+#. js-lingui-explicit-id
 msgid "directory.navigation.cancel"
 msgstr "取消"
 
@@ -12605,6 +12797,10 @@ msgid "execution.openSession"
 msgstr "打开子任务对话"
 
 #. js-lingui-explicit-id
+msgid "execution.order"
+msgstr "排序"
+
+#. js-lingui-explicit-id
 msgid "execution.output"
 msgstr "输出"
 
@@ -12635,6 +12831,22 @@ msgstr "部分执行证据缺失，仅显示已有记录。"
 #. js-lingui-explicit-id
 msgid "execution.paused"
 msgstr "已暂停"
+
+#. js-lingui-explicit-id
+msgid "execution.preparing"
+msgstr "正在准备执行记录…"
+
+#. js-lingui-explicit-id
+msgid "execution.preparingMessages"
+msgstr "正在准备执行记录：已处理 {count} 条消息…"
+
+#. js-lingui-explicit-id
+msgid "execution.preparingMessagesTotal"
+msgstr "正在准备执行记录：已处理 {count} / {total} 条消息…"
+
+#. js-lingui-explicit-id
+msgid "execution.preparingParts"
+msgstr "正在准备当前消息：已处理 {count} 条内容记录…"
 
 #. js-lingui-explicit-id
 msgid "execution.previous"
@@ -12745,12 +12957,20 @@ msgid "execution.searchContent"
 msgstr "搜索完整内容"
 
 #. js-lingui-explicit-id
+msgid "execution.searchShort"
+msgstr "搜索记录"
+
+#. js-lingui-explicit-id
 msgid "execution.sections"
 msgstr "分节阅读"
 
 #. js-lingui-explicit-id
 msgid "execution.sectionsTruncated"
 msgstr "目录省略了部分章节。原始 JSON 和下载保留已记录的内容。"
+
+#. js-lingui-explicit-id
+msgid "execution.showingPrevious"
+msgstr "当前显示上一次完整摘要。"
 
 #. js-lingui-explicit-id
 msgid "execution.start"
@@ -12837,10 +13057,6 @@ msgid "execution.usage.firstContent"
 msgstr "平均首个内容耗时"
 
 #. js-lingui-explicit-id
-msgid "execution.usage.generationRate"
-msgstr "平均生成"
-
-#. js-lingui-explicit-id
 msgid "execution.usage.reasoning"
 msgstr "推理（计入输出）"
 
@@ -12854,7 +13070,7 @@ msgstr "请求与工具"
 
 #. js-lingui-explicit-id
 msgid "execution.usage.requestRate"
-msgstr "平均请求吞吐"
+msgstr "输出速度"
 
 #. js-lingui-explicit-id
 msgid "execution.usage.requests"
@@ -12915,6 +13131,238 @@ msgstr "独立工作区"
 #. js-lingui-explicit-id
 msgid "execution.wrap"
 msgstr "自动换行"
+
+#. js-lingui-explicit-id
+msgid "features.acp.description"
+msgstr "提供ACP相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.acp.name"
+msgstr "ACP"
+
+#. js-lingui-explicit-id
+msgid "features.agenda.description"
+msgstr "提供日程相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.agenda.name"
+msgstr "日程"
+
+#. js-lingui-explicit-id
+msgid "features.anima.description"
+msgstr "提供Anima相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.anima.name"
+msgstr "Anima"
+
+#. js-lingui-explicit-id
+msgid "features.blueprint.description"
+msgstr "提供Blueprint相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.blueprint.name"
+msgstr "Blueprint"
+
+#. js-lingui-explicit-id
+msgid "features.boss.description"
+msgstr "分配任务并跟进进展。"
+
+#. js-lingui-explicit-id
+msgid "features.boss.name"
+msgstr "Boss 模式"
+
+#. js-lingui-explicit-id
+msgid "features.browser.description"
+msgstr "提供浏览器相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.browser.name"
+msgstr "浏览器"
+
+#. js-lingui-explicit-id
+msgid "features.channel-clarus.description"
+msgstr "提供Clarus 渠道相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.channel-clarus.name"
+msgstr "Clarus 渠道"
+
+#. js-lingui-explicit-id
+msgid "features.channel-feishu.description"
+msgstr "提供飞书渠道相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.channel-feishu.name"
+msgstr "飞书渠道"
+
+#. js-lingui-explicit-id
+msgid "features.channel-github.description"
+msgstr "提供GitHub 渠道相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.channel-github.name"
+msgstr "GitHub 渠道"
+
+#. js-lingui-explicit-id
+msgid "features.channels.description"
+msgstr "提供渠道相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.channels.name"
+msgstr "渠道"
+
+#. js-lingui-explicit-id
+msgid "features.code-tools.description"
+msgstr "提供代码工具相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.code-tools.name"
+msgstr "代码工具"
+
+#. js-lingui-explicit-id
+msgid "features.computer.description"
+msgstr "提供电脑操作相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.computer.name"
+msgstr "电脑操作"
+
+#. js-lingui-explicit-id
+msgid "features.digital-twin.description"
+msgstr "提供数字分身相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.digital-twin.name"
+msgstr "数字分身"
+
+#. js-lingui-explicit-id
+msgid "features.email.description"
+msgstr "提供邮箱相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.email.name"
+msgstr "邮箱"
+
+#. js-lingui-explicit-id
+msgid "features.external-agents.description"
+msgstr "提供外部 Agent相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.external-agents.name"
+msgstr "外部 Agent"
+
+#. js-lingui-explicit-id
+msgid "features.formatter.description"
+msgstr "提供格式化相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.formatter.name"
+msgstr "格式化"
+
+#. js-lingui-explicit-id
+msgid "features.github-agenda.description"
+msgstr "提供GitHub 日程相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.github-agenda.name"
+msgstr "GitHub 日程"
+
+#. js-lingui-explicit-id
+msgid "features.github.description"
+msgstr "提供GitHub相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.github.name"
+msgstr "GitHub"
+
+#. js-lingui-explicit-id
+msgid "features.holos.description"
+msgstr "提供Holos相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.holos.name"
+msgstr "Holos"
+
+#. js-lingui-explicit-id
+msgid "features.kanban.description"
+msgstr "在看板中查看和组织任务。"
+
+#. js-lingui-explicit-id
+msgid "features.kanban.name"
+msgstr "看板"
+
+#. js-lingui-explicit-id
+msgid "features.lattice.description"
+msgstr "组织并执行多步骤工作流。"
+
+#. js-lingui-explicit-id
+msgid "features.lattice.name"
+msgstr "Lattice"
+
+#. js-lingui-explicit-id
+msgid "features.library.description"
+msgstr "提供知识库相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.library.name"
+msgstr "知识库"
+
+#. js-lingui-explicit-id
+msgid "features.light-loop.description"
+msgstr "提供轻量循环相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.light-loop.name"
+msgstr "轻量循环"
+
+#. js-lingui-explicit-id
+msgid "features.lsp.description"
+msgstr "提供语言服务相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.lsp.name"
+msgstr "语言服务"
+
+#. js-lingui-explicit-id
+msgid "features.mcp.description"
+msgstr "提供MCP相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.mcp.name"
+msgstr "MCP"
+
+#. js-lingui-explicit-id
+msgid "features.media.description"
+msgstr "提供媒体相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.media.name"
+msgstr "媒体"
+
+#. js-lingui-explicit-id
+msgid "features.note.description"
+msgstr "提供笔记相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.note.name"
+msgstr "笔记"
+
+#. js-lingui-explicit-id
+msgid "features.plugin-blueprint.description"
+msgstr "提供插件 Blueprint相关功能。"
+
+#. js-lingui-explicit-id
+msgid "features.plugin-blueprint.name"
+msgstr "插件 Blueprint"
+
+#. js-lingui-explicit-id
+msgid "features.workbench.description"
+msgstr "项目、任务展示、代码审查和活动。"
+
+#. js-lingui-explicit-id
+msgid "features.workbench.name"
+msgstr "工作台"
 
 #. js-lingui-explicit-id
 msgid "files.close.description"
@@ -13037,6 +13485,10 @@ msgid "message-part.part-render-error"
 msgstr "无法显示此内容："
 
 #. ── Message-part chrome ────────────────────────────────────────────
+msgid "message-part.quote-label"
+msgstr "引用"
+
+#. ── Message-part chrome ────────────────────────────────────────────
 msgid "message-part.search-early-stop"
 msgstr "搜索已提前结束"
 
@@ -13061,16 +13513,12 @@ msgid "message-part.untitled"
 msgstr "未命名"
 
 #. js-lingui-explicit-id
+msgid "model.manager.common"
+msgstr "常用模型"
+
+#. js-lingui-explicit-id
 msgid "model.manager.empty.connected"
 msgstr "没有已连接的模型结果"
-
-#. js-lingui-explicit-id
-msgid "model.manager.empty.quickSwitch"
-msgstr "没有快速切换模型"
-
-#. js-lingui-explicit-id
-msgid "model.manager.quick"
-msgstr "快速切换"
 
 #. js-lingui-explicit-id
 msgid "model.manager.search.placeholder"
@@ -13083,18 +13531,6 @@ msgstr "免费"
 #. js-lingui-explicit-id
 msgid "model.manager.tag.latest"
 msgstr "最新"
-
-#. js-lingui-explicit-id
-msgid "nav.tools.close"
-msgstr "关闭工具"
-
-#. js-lingui-explicit-id
-msgid "nav.tools.section"
-msgstr "工具"
-
-#. js-lingui-explicit-id
-msgid "nav.tools.title"
-msgstr "工具"
 
 #. js-lingui-explicit-id
 msgid "note.document.backupFailed"
@@ -13191,50 +13627,6 @@ msgstr "已归档项目"
 #. js-lingui-explicit-id
 msgid "note.tag.remove"
 msgstr "移除标签 {tag}"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.back"
-msgstr "返回"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.close"
-msgstr "关闭"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.copy"
-msgstr "复制"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.cut"
-msgstr "剪切"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.failed"
-msgstr "文本操作失败"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.loading"
-msgstr "正在处理…"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.menu"
-msgstr "文本操作"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.paste"
-msgstr "粘贴"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.retry"
-msgstr "重试"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.selectAll"
-msgstr "全选"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.unavailable"
-msgstr "此编辑操作当前不可用。"
 
 #. js-lingui-explicit-id
 msgid "project.entry.addFolder"
@@ -13870,6 +14262,13 @@ msgstr "发送命令失败"
  *  Each is a plain object with `id` + English `message`.
  *  Translate at use time via `useLocale().i18n._(descriptor)` or
  *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
+msgid "prompt.composerControls"
+msgstr "输入框选项"
+
+#. Runtime Lingui descriptors for prompt-input component strings.
+ *  Each is a plain object with `id` + English `message`.
+ *  Translate at use time via `useLocale().i18n._(descriptor)` or
+ *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
 msgid "prompt.connectionLost"
 msgstr "连接已断开——回复可能延迟"
 
@@ -14412,6 +14811,10 @@ msgid "prompt.long.expand"
 msgstr "展开编辑器"
 
 #. js-lingui-explicit-id
+msgid "prompt.long.expandDescription"
+msgstr "向上或向下拖动可调整编辑器大小"
+
+#. js-lingui-explicit-id
 msgid "prompt.long.format"
 msgstr "Markdown 格式"
 
@@ -14839,6 +15242,13 @@ msgstr "输入 Shell 命令…"
 #. js-lingui-explicit-id
 msgid "prompt.placeholder.task"
 msgstr "描述任务，或输入 / 查看命令"
+
+#. Runtime Lingui descriptors for prompt-input component strings.
+ *  Each is a plain object with `id` + English `message`.
+ *  Translate at use time via `useLocale().i18n._(descriptor)` or
+ *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
+msgid "prompt.placeholder.taskCompact"
+msgstr "描述任务"
 
 #. Runtime Lingui descriptors for prompt-input component strings.
  *  Each is a plain object with `id` + English `message`.
@@ -15475,6 +15885,13 @@ msgstr "智能体"
  *  Each is a plain object with `id` + English `message`.
  *  Translate at use time via `useLocale().i18n._(descriptor)` or
  *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
+msgid "prompt.toolbar.assist"
+msgstr "辅助"
+
+#. Runtime Lingui descriptors for prompt-input component strings.
+ *  Each is a plain object with `id` + English `message`.
+ *  Translate at use time via `useLocale().i18n._(descriptor)` or
+ *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
 msgid "prompt.toolbar.attachFiles"
 msgstr "附加文件或图片"
 
@@ -15911,8 +16328,8 @@ msgid "provider.recovery.updateEnv"
 msgstr "{providerName} 拒绝了来自 {names} 的凭据。请更新环境并重启服务器。"
 
 #. js-lingui-explicit-id
-msgid "provider.status.connected"
-msgstr "已连接"
+msgid "provider.status.configured"
+msgstr "已配置"
 
 #. js-lingui-explicit-id
 msgid "provider.status.notConnected"
@@ -15937,6 +16354,54 @@ msgstr "不可用"
 #. js-lingui-explicit-id
 msgid "provider.status.updateEnvironment"
 msgstr "更新环境"
+
+#. js-lingui-explicit-id
+msgid "provider.test.action"
+msgstr "测试连接"
+
+#. js-lingui-explicit-id
+msgid "provider.test.authentication"
+msgstr "凭据缺失或被拒绝，请检查已保存的 API Key。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.failed"
+msgstr "连接测试未能完成，请重试。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.model"
+msgstr "未找到模型或接口地址。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.network"
+msgstr "无法连接服务商，请检查接口地址和网络。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.pending"
+msgstr "正在测试…"
+
+#. js-lingui-explicit-id
+msgid "provider.test.provider"
+msgstr "服务商拒绝了模型请求。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.rateLimit"
+msgstr "服务商返回了额度或限流错误。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.saveFirst"
+msgstr "请先保存修改，再测试连接。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.success"
+msgstr "模型请求成功 · {model} · {duration} 毫秒"
+
+#. js-lingui-explicit-id
+msgid "provider.test.timeout"
+msgstr "模型请求超时。"
+
+#. js-lingui-explicit-id
+msgid "provider.test.unavailable"
+msgstr "此账号没有已启用的文本模型。"
 
 #. js-lingui-explicit-id
 msgid "provider.usage.available"
@@ -16133,6 +16598,10 @@ msgstr "差异布局"
 #. js-lingui-explicit-id
 msgid "review.panel.layoutState"
 msgstr "差异布局：{layout}"
+
+#. js-lingui-explicit-id
+msgid "review.panel.live"
+msgstr "这是任务进行时记录的更改。刷新以加载最新更改。"
 
 #. js-lingui-explicit-id
 msgid "review.panel.loading"
@@ -16531,6 +17000,10 @@ msgid "session-status.managing-tasks"
 msgstr "正在管理任务"
 
 #. js-lingui-explicit-id
+msgid "session-status.pausing-session"
+msgstr "正在暂停会话"
+
+#. js-lingui-explicit-id
 msgid "session-status.planning-next-steps"
 msgstr "正在规划下一步"
 
@@ -16667,6 +17140,10 @@ msgid "session.activity.bindWorktree"
 msgstr "正在准备工作区 · 绑定 worktree"
 
 #. js-lingui-explicit-id
+msgid "session.activity.blueprintAction"
+msgstr "蓝图操作"
+
+#. js-lingui-explicit-id
 msgid "session.activity.checkingReceipt"
 msgstr "正在确认发送结果"
 
@@ -16742,13 +17219,17 @@ msgstr "正在恢复连接"
 msgid "session.activity.responding"
 msgstr "正在生成回复"
 
-#. js-lingui-explicit-id
+#. Only local backoff owns a deadline; provider admission and the in-flight attempt own a wait.
 msgid "session.activity.retry"
 msgstr "等待重试 · 第 {attempt} 次"
 
 #. js-lingui-explicit-id
 msgid "session.activity.retryingInput"
 msgstr "等待重试准备过程"
+
+#. Only local backoff owns a deadline; provider admission and the in-flight attempt own a wait.
+msgid "session.activity.retryProvider"
+msgstr "等待模型连接恢复"
 
 #. js-lingui-explicit-id
 msgid "session.activity.runningTools"
@@ -16959,6 +17440,26 @@ msgstr "秒"
 #. js-lingui-explicit-id
 msgid "session.agenda.wake.unit.w"
 msgstr "周"
+
+#. js-lingui-explicit-id
+msgid "session.changes.fileCount"
+msgstr "{count} 个文件"
+
+#. js-lingui-explicit-id
+msgid "session.changes.incompleteHint"
+msgstr "显示最近记录的更改。部分文件或更新可能暂不可用。"
+
+#. js-lingui-explicit-id
+msgid "session.changes.recorded"
+msgstr "已记录更改"
+
+#. js-lingui-explicit-id
+msgid "session.changes.reviewHint"
+msgstr "打开本轮任务记录的更改"
+
+#. js-lingui-explicit-id
+msgid "session.changes.turn"
+msgstr "本轮更改"
 
 #. js-lingui-explicit-id
 msgid "session.cmd.category.agent"
@@ -17193,6 +17694,10 @@ msgid "session.cmd.undoDesc"
 msgstr "撤销上一个消息回合"
 
 #. js-lingui-explicit-id
+msgid "session.column.resize"
+msgstr "调整对话宽度"
+
+#. js-lingui-explicit-id
 msgid "session.content.loadFailed"
 msgstr "这部分内容暂时无法加载"
 
@@ -17355,6 +17860,10 @@ msgstr "正在加载提示…"
 #. js-lingui-explicit-id
 msgid "session.dock.parentSession"
 msgstr "父会话"
+
+#. js-lingui-explicit-id
+msgid "session.execution.attachments"
+msgstr "附件（{count}）"
 
 #. js-lingui-explicit-id
 msgid "session.execution.background"
@@ -18056,10 +18565,6 @@ msgid "session.process.records"
 msgstr "执行过程"
 
 #. js-lingui-explicit-id
-msgid "session.process.resultUnavailable"
-msgstr "完整任务结果暂不可用，当前显示原始通知。"
-
-#. js-lingui-explicit-id
 msgid "session.process.statistics"
 msgstr "{steps} 个步骤 · {calls} 次工具调用"
 
@@ -18142,6 +18647,10 @@ msgstr "已结束"
 #. js-lingui-explicit-id
 msgid "session.progress.expand"
 msgstr "展开"
+
+#. js-lingui-explicit-id
+msgid "session.progress.inactive"
+msgstr "{activity, select, waiting {等待你处理} paused {已暂停} idle {尚未完成} other {执行状态未知}}"
 
 #. js-lingui-explicit-id
 msgid "session.progress.needsAttention"
@@ -19332,6 +19841,10 @@ msgid "settings.browser.data"
 msgstr "浏览器数据"
 
 #. js-lingui-explicit-id
+msgid "settings.browser.destination"
+msgstr "保存到"
+
+#. js-lingui-explicit-id
 msgid "settings.browser.import.action"
 msgstr "导入"
 
@@ -19482,6 +19995,10 @@ msgstr "权限模式"
 #. js-lingui-explicit-id
 msgid "settings.catalog.controlProfile.searchTerms"
 msgstr "权限模式 | 受控 | 无人值守 | 完全访问权限 | 全权限"
+
+#. js-lingui-explicit-id
+msgid "settings.catalog.digitalTwin.searchTerms"
+msgstr "数字分身 预测 输入建议 自动 模型"
 
 #. js-lingui-explicit-id
 msgid "settings.catalog.email.description"
@@ -20398,6 +20915,66 @@ msgstr "开启"
 #. js-lingui-explicit-id
 msgid "settings.email.state.paused"
 msgstr "已暂停"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.dependencyUnavailable"
+msgstr "所需功能不可用"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.description"
+msgstr "试用尚未完善的功能。"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.empty"
+msgstr "暂无实验功能。"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.live"
+msgstr "保存后，下次操作生效"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.loadFailed"
+msgstr "无法加载实验功能。"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.loading"
+msgstr "加载中…"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.notInstalled"
+msgstr "未安装"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.pending"
+msgstr "已保存，重启后生效"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.restart"
+msgstr "重启后生效"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.retry"
+msgstr "重试"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.saveFailed"
+msgstr "未能确认更改，已保留草稿。"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.searchTerms"
+msgstr "实验 | 功能 | 看板 | boss | lattice | 预览"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.title"
+msgstr "实验功能"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.unsaved"
+msgstr "尚未保存"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.unselected"
+msgstr "当前不可用"
 
 #. js-lingui-explicit-id
 msgid "settings.general.activityDisplay.balanced"
@@ -22488,6 +23065,18 @@ msgid "settings.models.advanced.title"
 msgstr "高级模型分配"
 
 #. js-lingui-explicit-id
+msgid "settings.models.common.description"
+msgstr "选择便于快速访问的模型，最近使用的模型也会自动显示。所有可用模型始终可以搜索。"
+
+#. js-lingui-explicit-id
+msgid "settings.models.common.title"
+msgstr "常用模型"
+
+#. js-lingui-explicit-id
+msgid "settings.models.common.toggle"
+msgstr "将 {model} 加入常用模型"
+
+#. js-lingui-explicit-id
 msgid "settings.models.connectProvider"
 msgstr "连接提供商"
 
@@ -22502,18 +23091,6 @@ msgstr "为新会话和专用角色设置默认模型。项目设置可能提供
 #. js-lingui-explicit-id
 msgid "settings.models.page.title"
 msgstr "模型"
-
-#. js-lingui-explicit-id
-msgid "settings.models.quickSwitcher.description"
-msgstr "选择要显示在模型快速切换列表和命令快捷方式中的模型。"
-
-#. js-lingui-explicit-id
-msgid "settings.models.quickSwitcher.title"
-msgstr "快速切换列表"
-
-#. js-lingui-explicit-id
-msgid "settings.models.quickSwitcher.toggle"
-msgstr "在快捷列表中显示 {model}"
 
 #. js-lingui-explicit-id
 msgid "settings.models.repair"
@@ -23168,8 +23745,12 @@ msgid "settings.providers.accounts.search"
 msgstr "搜索已连接账户"
 
 #. js-lingui-explicit-id
-msgid "settings.providers.addService"
-msgstr "添加模型服务"
+msgid "settings.providers.addCustom"
+msgstr "添加自定义模型 API"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.addThirdParty"
+msgstr "添加第三方模型供应商"
 
 #. js-lingui-explicit-id
 msgid "settings.providers.back"
@@ -23222,6 +23803,142 @@ msgstr "连接已保存，但账户状态刷新失败。"
 #. js-lingui-explicit-id
 msgid "settings.providers.connection.title"
 msgstr "连接 {provider}"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.addModel"
+msgstr "添加模型"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.context"
+msgstr "上下文窗口（token）"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.create"
+msgstr "创建供应商"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.endpoint"
+msgstr "API 基础地址"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.endpointPlaceholder"
+msgstr "https://gateway.example.com/v1"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.existingKey"
+msgstr "留空保留已保存的密钥。"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.id"
+msgstr "供应商 ID"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.idPlaceholder"
+msgstr "my-gateway"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.image"
+msgstr "图片输入"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.key"
+msgstr "API 密钥"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.keyPlaceholder"
+msgstr "可选"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.modelID"
+msgstr "模型 ID"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.modelNumber"
+msgstr "模型 {number}"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.modelPlaceholder"
+msgstr "model-id"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.models"
+msgstr "模型目录"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.name"
+msgstr "显示名称"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.namePlaceholder"
+msgstr "我的模型网关"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.output"
+msgstr "最大输出（token）"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol"
+msgstr "API 协议"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol.anthropic"
+msgstr "Anthropic Messages"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol.chat"
+msgstr "OpenAI Chat Completions"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol.responses"
+msgstr "OpenAI Responses"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.reasoning"
+msgstr "思考能力"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.removeModel"
+msgstr "移除模型 {number}"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.retry"
+msgstr "继续完成配置"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.saved"
+msgstr "供应商配置已保存。重试以完成密钥保存或刷新列表。"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.title"
+msgstr "自定义模型 API"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.tools"
+msgstr "工具调用"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.capacity"
+msgstr "请为模型的上下文和输出上限填写正整数。"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.duplicate"
+msgstr "同一供应商下的模型 ID 不能重复。"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.endpoint"
+msgstr "请输入有效的 HTTP 或 HTTPS 基础地址。"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.id"
+msgstr "供应商 ID 需为 2–64 位小写字母、数字、点、连字符或下划线。"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.model"
+msgstr "请填写至少一个非空的模型 ID。"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.taken"
+msgstr "此供应商 ID 已被使用，请换一个。"
 
 #. js-lingui-explicit-id
 msgid "settings.providers.empty.description"
@@ -25219,6 +25936,38 @@ msgstr "位置不可用"
 msgid "task.location.useFiles"
 msgstr "使用这些文件"
 
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.addToChat"
+msgstr "添加到对话"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.close"
+msgstr "关闭"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.copy"
+msgstr "复制"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.copyFailed"
+msgstr "无法复制选中的内容。"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.failed"
+msgstr "操作失败"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.loading"
+msgstr "处理中…"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.retry"
+msgstr "重试"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.toolbar"
+msgstr "选中操作"
+
 #. js-lingui-explicit-id
 msgid "tool.computer.accessibility"
 msgstr "辅助功能"
@@ -26092,6 +26841,10 @@ msgid "tool.title.pathwayWrite"
 msgstr "写入 Pathway"
 
 #. ── Tool trigger titles ────────────────────────────────────────────
+msgid "tool.title.pause-session"
+msgstr "暂停会话"
+
+#. ── Tool trigger titles ────────────────────────────────────────────
 msgid "tool.title.plan"
 msgstr "管理研究计划"
 
@@ -26368,6 +27121,10 @@ msgid "tool.title.wiki"
 msgstr "管理研究资料"
 
 #. ── Tool trigger titles ────────────────────────────────────────────
+msgid "tool.title.workbench-view"
+msgstr "管理资源视图"
+
+#. ── Tool trigger titles ────────────────────────────────────────────
 msgid "tool.title.worktrees"
 msgstr "查看隔离工作区"
 
@@ -26604,6 +27361,10 @@ msgid "ui.errorCard.detailsTitle"
 msgstr "错误详情"
 
 #. js-lingui-explicit-id
+msgid "ui.errorCard.showDetails"
+msgstr "查看详情"
+
+#. js-lingui-explicit-id
 msgid "ui.errorCard.toolInput"
 msgstr "工具输入"
 
@@ -26751,6 +27512,30 @@ msgstr "生成失败"
 msgid "ui.mediaGeneration.generating"
 msgstr "正在生成"
 
+#. countdown always belongs to a numbered attempt.
+msgid "ui.recovery.countdownAttempt"
+msgstr "第 {attempt} 次重试 · {seconds} 秒后自动重试"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.failed"
+msgstr "请求失败"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.reconnect"
+msgstr "重新连接"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.retryNow"
+msgstr "立即重试"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.selectModel"
+msgstr "选择模型"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.starting"
+msgstr "正在准备重试"
+
 #. js-lingui-explicit-id
 msgid "ui.resource.close"
 msgstr "关闭预览"
@@ -26852,10 +27637,6 @@ msgid "ui.turnChangeSummary.title"
 msgstr "已更改 {fileCount, plural, one {# 个文件} other {# 个文件}}"
 
 #. js-lingui-explicit-id
-msgid "ui.turnChangeSummary.undo"
-msgstr "撤销"
-
-#. js-lingui-explicit-id
 msgid "ui.userMessage.markdown"
 msgstr "Markdown"
 
@@ -26872,6 +27653,10 @@ msgid "welcome.blocks.help"
 msgstr "左右键移动，上键旋转，下键加速，空格直接落下；长按左右键可连续移动。触屏可连续横拖、轻点旋转、下划落下。"
 
 #. js-lingui-explicit-id
+msgid "welcome.blocks.helpTouch"
+msgstr "左右拖动移动方块，轻点旋转，下滑落下。按住拖动会持续移动。"
+
+#. js-lingui-explicit-id
 msgid "welcome.blocks.name"
 msgstr "俄罗斯方块"
 
@@ -26884,12 +27669,20 @@ msgid "welcome.blocks.ready"
 msgstr "点击开始 · ↑ 旋转 · 空格落下"
 
 #. js-lingui-explicit-id
+msgid "welcome.blocks.readyTouch"
+msgstr "轻点开始 · 滑动移动"
+
+#. js-lingui-explicit-id
 msgid "welcome.blocks.score"
 msgstr "{score} 分 · 已消 {lines} 行"
 
 #. js-lingui-explicit-id
 msgid "welcome.common.continue"
 msgstr "点击继续"
+
+#. js-lingui-explicit-id
+msgid "welcome.common.continueTouch"
+msgstr "轻点继续"
 
 #. js-lingui-explicit-id
 msgid "welcome.common.keyboardHelp"
@@ -26908,12 +27701,20 @@ msgid "welcome.common.statusControl"
 msgstr "点击开始或暂停，Esc 暂停，R 重新开始。"
 
 #. js-lingui-explicit-id
+msgid "welcome.common.statusControlTouch"
+msgstr "轻点开始或暂停。"
+
+#. js-lingui-explicit-id
 msgid "welcome.common.subtitle"
 msgstr "从一个念头，到真正做出来。你想创造什么？"
 
 #. js-lingui-explicit-id
 msgid "welcome.common.title"
 msgstr "让想法，动起来。"
+
+#. js-lingui-explicit-id
+msgid "welcome.common.touchHelp"
+msgstr "移开焦点后游戏会继续。"
 
 #. js-lingui-explicit-id
 msgid "welcome.common.unavailable"
@@ -26934,6 +27735,10 @@ msgstr "飞机大战游戏区域"
 #. js-lingui-explicit-id
 msgid "welcome.flight.help"
 msgstr "移动指针或使用方向键操控，点击或按空格开始自动射击。躲避碰撞；漏掉敌人会中断连击。拾取弹药获得十秒三向火力，气泡护罩抵挡一次碰撞，爱心补给箱恢复生命。"
+
+#. js-lingui-explicit-id
+msgid "welcome.flight.helpTouch"
+msgstr "拖动转向，轻点开始自动射击。避开碰撞，漏掉敌人会中断连击。拾取弹药可获得十秒三连火力，泡泡可抵挡一次撞击，补给箱可恢复生命。"
 
 #. js-lingui-explicit-id
 msgid "welcome.flight.name"
@@ -26964,6 +27769,10 @@ msgid "welcome.flight.ready"
 msgstr "移动操控 · 点击起飞"
 
 #. js-lingui-explicit-id
+msgid "welcome.flight.readyTouch"
+msgstr "拖动转向 · 轻点起飞"
+
+#. js-lingui-explicit-id
 msgid "welcome.flight.received.bonus"
 msgstr "生命已满 · +{points} 分"
 
@@ -26992,6 +27801,10 @@ msgid "welcome.slingshot.help"
 msgstr "向后拉小精灵，松手击倒守卫。击碎支撑，让结构倒塌。左右键调整角度，上下键调整力度，空格发射，Esc 取消拉弓。"
 
 #. js-lingui-explicit-id
+msgid "welcome.slingshot.helpTouch"
+msgstr "向后拖拽小精灵并松手，击倒守卫。击碎支撑，让结构倒塌。"
+
+#. js-lingui-explicit-id
 msgid "welcome.slingshot.lost"
 msgstr "再试一次"
 
@@ -27002,6 +27815,10 @@ msgstr "像素弹弓"
 #. js-lingui-explicit-id
 msgid "welcome.slingshot.ready"
 msgstr "第 {level} 关 · 向后拉，松开发射 · {shots} 发"
+
+#. js-lingui-explicit-id
+msgid "welcome.slingshot.readyTouch"
+msgstr "第 {level} 关 · 向后拖动并松手 · {shots} 发"
 
 #. js-lingui-explicit-id
 msgid "welcome.slingshot.score"
@@ -27020,12 +27837,20 @@ msgid "welcome.stack.help"
 msgstr "点击或按空格叠放移动的楼层，尽量对齐边缘。"
 
 #. js-lingui-explicit-id
+msgid "welcome.stack.helpTouch"
+msgstr "轻点落下方块。对齐边缘。"
+
+#. js-lingui-explicit-id
 msgid "welcome.stack.name"
 msgstr "叠叠高"
 
 #. js-lingui-explicit-id
 msgid "welcome.stack.ready"
 msgstr "点击落下"
+
+#. js-lingui-explicit-id
+msgid "welcome.stack.readyTouch"
+msgstr "轻点落下"
 
 #. js-lingui-explicit-id
 msgid "welcome.stack.result"

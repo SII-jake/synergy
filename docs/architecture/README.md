@@ -19,24 +19,25 @@ The full product is a client-server system built around the same persistent runt
 
 Web, Desktop, CLI, Channels, Agenda, Cortex, and plugins all enter this same runtime model. They do not own parallel session or permission semantics.
 
-## Core Documents
+## Architecture Documents
 
-| Document                                         | Contract                                                                                                                        |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| [Runtime and Scope](runtime-and-scope.md)        | Server lifecycle, global and project runtimes, Scope resolution, workspace binding, and request context.                        |
-| [Workspace and files](workspace-and-files.md)    | Worktrees, workspace-file routes, file search/read, anchored editing, formatting, diagnostics, snapshots, and restore.          |
-| [Sessions and messages](session-and-messages.md) | Durable session state, canonical message semantics, task roots, inbox modes, history, fork, and recovery.                       |
-| [LLM loop and compaction](llm-loop.md)           | Single-writer loop, prompt assembly, model execution, tools, loop jobs, compaction, and terminal behavior.                      |
-| [Usage accounting](usage-accounting.md)          | Retained execution meters, billing snapshots, timing, coverage, historical capture, clearing, and queries.                      |
-| [Frontend data sync](frontend-data-sync.md)      | Scope event sequencing, replay, delta/checkpoint streaming, reconcile writes, compaction swaps, and eviction.                   |
-| [Frontend localization](localization.md)         | Global locale ownership, catalog activation, message IDs, formatting, translation boundaries, and verification.                 |
-| [Channels](channels.md)                          | Channel targets, provider lifecycle, managed Project ownership, task routing, borrowed transports, diagnostics, and projection. |
-| [Execution boundaries](execution-boundaries.md)  | Tool visibility, capability classification, control profiles, permissions, SmartAllow, and OS sandboxing.                       |
-| [Cortex and delegated work](cortex.md)           | Child sessions, task lifecycle, concurrency, output contracts, background work, and parent delivery.                            |
-| [Workflow engine](workflows.md)                  | Continuation kernel, Plan, BlueprintLoop, Light Loop, Lattice, review, and recovery.                                            |
-| [Browser runtime](browser-runtime.md)            | Desktop pages, identities, permissions, native presentation, migration and recovery.                                            |
-| [GitHub Channel](github-channel.md)              | GitHub as a Channel: polling, event gating, per-thread checkouts, agentic review/QA/fix sessions, and comment delivery.         |
-| [Push notifications](push.md)                    | Web Push delivery: event bridge, per-subscription categories, VAPID keys, routes, service-worker contract, and iOS PWA limits.  |
+| Document                                            | Contract                                                                                                                        |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| [Runtime and Scope](runtime-and-scope.md)           | Server lifecycle, global and project runtimes, Scope resolution, workspace binding, and request context.                        |
+| [Workspace and files](workspace-and-files.md)       | Worktrees, workspace-file routes, file search/read, anchored editing, formatting, diagnostics, snapshots, and restore.          |
+| [Sessions and messages](session-and-messages.md)    | Durable session state, canonical message semantics, task roots, inbox modes, history, fork, and recovery.                       |
+| [LLM loop and compaction](llm-loop.md)              | Single-writer loop, prompt assembly, model execution, tools, loop jobs, compaction, and terminal behavior.                      |
+| [Usage accounting](usage-accounting.md)             | Retained execution meters, billing snapshots, timing, coverage, historical capture, clearing, and queries.                      |
+| [Frontend data sync](frontend-data-sync.md)         | Scope event sequencing, replay, delta/checkpoint streaming, reconcile writes, compaction swaps, and eviction.                   |
+| [Workbench presentation](workbench-presentation.md) | Directed Agent resource presentation, frontend receipts, attention and transient request lifetime.                              |
+| [Frontend localization](localization.md)            | Global locale ownership, catalog activation, message IDs, formatting, translation boundaries, and verification.                 |
+| [Channels](channels.md)                             | Channel targets, provider lifecycle, managed Project ownership, task routing, borrowed transports, diagnostics, and projection. |
+| [Execution boundaries](execution-boundaries.md)     | Tool visibility, capability classification, control profiles, permissions, SmartAllow, and OS sandboxing.                       |
+| [Cortex and delegated work](cortex.md)              | Child sessions, task lifecycle, concurrency, output contracts, background work, and parent delivery.                            |
+| [Workflow engine](workflows.md)                     | Continuation kernel, Plan, BlueprintLoop, Light Loop, Lattice, review, and recovery.                                            |
+| [Browser runtime](browser-runtime.md)               | Desktop pages, identities, permissions, native presentation, migration and recovery.                                            |
+| [GitHub Channel](github-channel.md)                 | GitHub as a Channel: polling, event gating, per-thread checkouts, agentic review/QA/fix sessions, and comment delivery.         |
+| [Push notifications](push.md)                       | Web Push delivery: event bridge, per-subscription categories, VAPID keys, routes, service-worker contract, and iOS PWA limits.  |
 
 ## Dependency and deployment principles
 
@@ -132,3 +133,5 @@ The programmatic entry points are `@ericsanchezok/synergy-harness/session`, `/sc
 `ToolInvocation.invoke` owns processor setup, permission checks, cancellation and execution evidence. Hosts do not construct partial processors. Every invocation enters global tool admission and scheduling. An active plugin parent identified by the same session, assistant message and call ID can lend one scheduling slot to a nested invocation; siblings remain serialized and other executor limits still apply. Parent termination cancels its unfinished children. `readRuntimeStats` and `readRolloutRevision` expose read-only views; the processor, tool resolver, scheduler and rollout journal are internal. White-box integration fixtures use explicit `test/` exports, which are removed from published tarballs and forbidden in production imports.
 
 File browsing, indexing, Ripgrep, Hashline editing and conflict resolution belong to Local Runtime. Harness retains session read evidence and execution locking. Imports within Harness resolve relative to their owner module, so public entry points cannot create a second core instance or become internal dependency hubs.
+
+Feature availability and experimental lifecycle follow [Feature lifecycle](feature-lifecycle.md).

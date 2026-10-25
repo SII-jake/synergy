@@ -115,10 +115,6 @@
           "reason": "UI component not rendered by the unit suite; covered by dom/browser suites"
         },
         {
-          "glob": "src/components/app-shell/mobile-tools-drawer.tsx",
-          "reason": "UI component not rendered by the unit suite; covered by dom/browser suites"
-        },
-        {
           "glob": "src/components/attachment-workbench/content.tsx",
           "reason": "UI component not rendered by the unit suite; covered by dom/browser suites"
         },
@@ -173,6 +169,18 @@
         {
           "glob": "src/components/dialog/index.ts",
           "reason": "barrel re-export"
+        },
+        {
+          "glob": "src/components/digital-twin/composer.tsx",
+          "reason": "Fresh completion events, absent/reinstalled capability, held responses, draft/source/model/Session changes and IME are exercised by test/components/digital-twin/composer.dom.test.ts in Vite/Chromium; Bun cannot attribute browser execution to TSX. The request state machine has direct behavioral coverage."
+        },
+        {
+          "glob": "src/components/digital-twin/settings.tsx",
+          "reason": "Both settings, defaults, keyboard switching and manual prediction with automatic mode disabled are rendered in test/components/digital-twin/composer.dom.test.ts; Vite/Chromium execution is outside Bun source coverage."
+        },
+        {
+          "glob": "src/components/digital-twin/copy.ts",
+          "reason": "Localized descriptors are exercised by the rendered Digital Twin browser suite and the localization extraction gate; browser-bundled modules are outside Bun coverage."
         },
         {
           "glob": "src/components/dialog/project-directory-picker.tsx",
@@ -387,6 +395,10 @@
           "reason": "test/components/session/conversation-presentation.dom.test.ts exercises retained outgoing frames, superseded navigation, Scope boundaries, admission continuity and reduced motion in Chromium. Composer and toolbar browser suites also compose this real presentation layer; Vite/browser execution does not contribute Bun source LCOV."
         },
         {
+          "glob": "src/components/session/conversation-loading-placeholder.tsx",
+          "reason": "test/components/session/conversation-loading-placeholder.dom.test.ts renders the real ConversationViewport in Chromium and asserts the waiting column's left edge and width against the arriving transcript, its absent body text, the hidden status message, the first line's optical centre matching the admitted first paragraph, the last line clearing the pane bottom edge, and a still shape under reduced motion. Vite/browser execution does not contribute Bun source LCOV."
+        },
+        {
           "glob": "src/components/session/conversation-viewport.tsx",
           "reason": "session views require a live session runtime; covered by E2E/browser suites"
         },
@@ -595,6 +607,10 @@
           "reason": "settings panels render through the app shell; unit suite covers hooks/models"
         },
         {
+          "glob": "src/components/settings/panels/CustomProviderEditor.tsx",
+          "reason": "test/components/settings/settings-resource-flows.dom.test.tsx mounts the real editor in Chromium and verifies independent custom creation, explicit limits and capabilities, retained drafts, disabled-account recovery, and credential/read retries without duplicate config writes. Browser execution does not contribute to Bun LCOV; custom-provider-model.ts and provider-setup-drafts.ts remain measured by unit tests."
+        },
+        {
           "glob": "src/components/settings/panels/DevicePushBlock.tsx",
           "reason": "settings panels render through the app shell; unit suite covers hooks/models"
         },
@@ -777,6 +793,14 @@
         {
           "glob": "src/components/workspace/browser/browser-preparing.tsx",
           "reason": "The lightweight frame, disabled navigation, first-frame presentation, visible preparation failures and Retry are exercised by browser-opening.dom.test.tsx and browser-panel-presentation.dom.test.tsx in Chromium; Vite execution does not contribute Bun coverage."
+        },
+        {
+          "glob": "src/components/workspace/browser/browser-error-message.tsx",
+          "reason": "Localized recovery copy and expandable redacted diagnostics are exercised by browser-opening.dom.test.tsx and browser-panel-presentation.dom.test.tsx in Chromium; Bun cannot instrument the child renderer's TSX source. Error classification remains measured in browser-error.test.ts."
+        },
+        {
+          "glob": "src/components/workspace/browser/browser-toolbar.tsx",
+          "reason": "First-frame progress and stable content bounds across loading and completion are exercised by browser-opening.dom.test.tsx and browser-panel-presentation.dom.test.tsx in Chromium; Vite execution does not contribute Bun coverage."
         },
         {
           "glob": "src/components/workspace/browser/browser-new-tab.tsx",
@@ -1123,10 +1147,6 @@
           "reason": "plugin runtime requires a live plugin process"
         },
         {
-          "glob": "src/plugin/plugin-interaction-i18n.ts",
-          "reason": "plugin runtime requires a live plugin process"
-        },
-        {
           "glob": "src/plugin/registries/composer-extension-registry.tsx",
           "reason": "plugin runtime requires a live plugin process"
         },
@@ -1156,10 +1176,6 @@
         },
         {
           "glob": "src/plugin/route-scope.tsx",
-          "reason": "plugin runtime requires a live plugin process"
-        },
-        {
-          "glob": "src/plugin/text-action-surface.tsx",
           "reason": "plugin runtime requires a live plugin process"
         },
         {
@@ -1493,6 +1509,30 @@
         {
           "glob": "src/pages/session-route.tsx",
           "reason": "Production route composition is exercised by test/performance/browser.mjs, panels.mjs and the private HTTP build smoke; retained lifetime behavior is covered in retained-session-views.dom.test.ts. Bun cannot instrument the browser renderer."
+        },
+        {
+          "glob": "src/components/digital-twin/background.tsx",
+          "reason": "Completion routing, mounted-consumer handoff and cancellation on capability, connection and configuration changes run in test/components/digital-twin/composer.dom.test.ts through Vite/Chromium, outside Bun coverage. Ownership and bounded completion claims have direct unit coverage."
+        },
+        {
+          "glob": "src/components/text-selection/i18n.ts",
+          "reason": "Localized descriptors are exercised by test/components/text-selection/toolbar.dom.test.ts and localization extraction; browser-bundled descriptor modules are outside Bun coverage."
+        },
+        {
+          "glob": "src/components/text-selection/selection-toolbar.tsx",
+          "reason": "Real selection, copy, quote dispatch and stale asynchronous action completion run in test/components/text-selection/toolbar.dom.test.ts through Vite/Chromium, outside Bun coverage. Controller, ownership and positioning have direct unit coverage."
+        },
+        {
+          "glob": "src/components/session/welcome/pointer.ts",
+          "reason": "Browser-only media-query wrapper exercised by the touch-first and mouse-copy cases in apps/web/test/components/session/welcome/stage.dom.test.tsx. Chromium execution does not contribute Bun source LCOV."
+        },
+        {
+          "glob": "src/components/settings/feature-copy.ts",
+          "reason": "Generated message descriptors verified by script/gen/gen-feature-catalog.ts --check and rendered by the experimental settings browser scenarios; this file contains no runtime behavior."
+        },
+        {
+          "glob": "src/components/settings/panels/ExperimentsPanel.tsx",
+          "reason": "apps/web/test/components/settings/settings-details.dom.test.tsx renders the real panel and controller in Chromium, covering unavailable choices, retained failed drafts, retry, restart status and empty catalogs. The controller remains measured directly; browser rendering does not contribute Bun source LCOV."
         }
       ]
     },
@@ -2094,6 +2134,10 @@
         {
           "glob": "src/assets.d.ts",
           "reason": "types-only declarations, no runtime logic"
+        },
+        {
+          "glob": "src/styles/index.d.ts",
+          "reason": "CSS entry type declarations contain no runtime logic; package exports and consumer typechecks validate them"
         },
         {
           "glob": "src/components/accordion.tsx",
@@ -3166,6 +3210,15 @@
       "exempt": []
     },
     "packages/channel-lattice": {
+      "command": "bun run test:coverage",
+      "lcov": "coverage/lcov.info",
+      "thresholds": {
+        "lines": 75,
+        "functions": 75
+      },
+      "exempt": []
+    },
+    "packages/digital-twin": {
       "command": "bun run test:coverage",
       "lcov": "coverage/lcov.info",
       "thresholds": {

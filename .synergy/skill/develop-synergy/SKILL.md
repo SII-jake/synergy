@@ -9,13 +9,15 @@ description: Run and test a source checkout of Synergy in an isolated second run
 
 Never stop, restart, signal, or reuse the `SYNERGY_HOME` of the Synergy instance carrying the current task. Do not run `synergy stop`, broad `kill`/`pkill`, or modify its data/lock files.
 
-For startup or migration changes, seed an isolated installed database with cold Sessions and operations before timing readiness. Run `bun test test/lifecycle/history-startup.test.ts` from Harness, then the affected page/recovery tests. Report Core preparation separately from HTTP/UI readiness and actual bytes read separately from logical dataset size; never use the live Home as a performance fixture. Follow the [experience measurement rules](../testing-guide/references/local-verification.md#local-performance-experiments); exercise an old Session’s readable body and interactive composer after readiness, plus new Session and worktree creation under the same historical load.
+For startup or migration changes, seed an isolated installed database with cold Sessions and operations before timing readiness. Run `bun test test/lifecycle/history-startup.test.ts` from Harness, then the affected page/recovery tests. Report Harness preparation separately from HTTP/UI readiness and actual bytes read separately from logical dataset size; never use the live Home as a performance fixture. Follow the [experience measurement rules](../testing-guide/references/local-verification.md#local-performance-experiments); exercise an old Session’s readable body and interactive composer after readiness, plus new Session and worktree creation under the same historical load.
 
 Read [Development reference](../../../docs/reference/development.md) before choosing a mode. Compare the injected `synergy-runtime` identity with the Session Workspace before choosing a Home, port or restart target. The host source checkout/revision describes the running backend, not necessarily the files being edited; `--attach` does not change backend ownership. Verify identity through an isolated model request rather than inferring it from a window title or the default port.
 
 Check both `bun --version` and the executable selected by the current version manager against `package.json`. Invoke the pinned runtime with its directory on `PATH` so nested package scripts also use it; selecting an absolute parent executable alone does not pin `bun` commands inside those scripts. `bun dev` rejects incompatible parent or `BUN_BIN` runtimes before preparation or startup. Do not treat dependency installation as a runtime upgrade, and do not restart a shared running instance to apply a version change.
 
 ## Prepare an Isolated Home
+
+Boss, Lattice and Kanban default off, including source runtimes. Opt in through the isolated instance's Experimental features settings or its global features domain, then restart that instance. Do not use legacy experimental environment variables. See [develop-feature](../develop-feature/SKILL.md).
 
 1. Choose a dedicated parent directory and explicit free ports. Check listeners with `lsof -nP -iTCP -sTCP:LISTEN` or the platform equivalent; do not assume `4097` and `3001` are free.
 2. Create the required `.synergy` parent:
@@ -120,6 +122,8 @@ Inventory referenced Environment allocations separately from the database when p
 
 For CLI migration progress, exercise both foreground server and local `send --format json` startup. Keep human progress on stderr, display the step before its first await, and preserve stdout for command results or machine protocols. Test TTY updates, redirected output, `NO_COLOR`, `TERM=dumb`, failure cleanup and retry; explicit silent migration callers remain silent. Exercise ACP initialization on fresh and already-migrated homes with the Desktop progress environment flag both unset and inherited; its first stdout line must remain an ACP JSON frame and stderr must contain no migration rendering. Keep Desktop reporter selection in the server command rather than shared network resolution.
 
+For performance-read and execution-observation changes, compare identical consistent data copies in sequential isolated processes. Keep copied active operations inert unless their copy-local allocations have been verified; a domain-level HTTP harness must explicitly identify the production owners it exercises and must not be reported as full Desktop acceptance. Probe health from a separate process during expensive queries, preserve process-cold and warm samples separately, compare result digests, and count canonical storage/native commands alongside latency. Include output delivery, idle periods, cancellation, backpressure and stale-generation checks. Record the memory cost of additional workers and any untested remote/provider paths. Keep private fixtures and raw measurements outside the repository.
+
 ## Clean Up
 
 Terminate only PIDs launched for this isolated home. Verify the PID/port before signaling it. Remove the isolated directory only after its processes have exited and only when no evidence is needed.
@@ -127,6 +131,8 @@ Terminate only PIDs launched for this isolated home. Verify the PID/port before 
 ## Handoff
 
 Report the isolated home label without exposing secrets, chosen mode and ports, reproduction steps, observed result, logs/trace filters used, automated checks, and whether cleanup completed.
+
+For README and documentation imagery, follow [public product screenshots](references/public-product-screenshots.md) to prepare synthetic data, capture the actual UI, verify image encoding and retire screenshot-only schedules.
 
 ## Native Computer Verification
 

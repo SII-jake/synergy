@@ -1,5 +1,6 @@
 import { ContextUsage } from "../context-usage"
 import { RuntimeContext } from "../../lifecycle/context"
+import { ObservabilitySpans } from "../../observability/spans"
 import { Log } from "../../util/log"
 import { ProviderRetryCoordinator, providerRetryKey } from "../../provider/retry-coordinator"
 import { LLM } from "../llm"
@@ -103,7 +104,10 @@ export namespace AgentTurn {
       ? request
       : { ...request, messages: await materializeAttachmentInput(request.messages, request.abort) }
     if (input.promptSuffix) input.promptSuffix = await SecretMask.apply(input.promptSuffix)
-    const { contextUsageProvenance, recording, usageRole, retryIndex, onPhase, ...turnInput } = input
+    const userMetadata = input.user.metadata
+      ? JSON.parse(await SecretMask.apply(JSON.stringify(input.user.metadata)))
+      : undefined
+    const { contextUsageProvenance, recording, usageRole, retryIndex, onPhase, recovery, ...turnInput } = input
     const attribution = recording ?? {
       owner: {
         kind: "session" as const,
@@ -119,10 +123,10 @@ export namespace AgentTurn {
       input.prepared ??
       (instanceState.inProcessStream
         ? undefined
-        : await LLM.prepare({
-            ...turnInput,
-            tools: ToolCatalog.modelTools(input.toolDefinitions ?? []),
-          }))
+        : await ObservabilitySpans.measure(
+            { name: "session.prepare.model_input", module: "session", kind: "session", sessionID: input.sessionID },
+            () => LLM.prepare({ ...turnInput, tools: ToolCatalog.modelTools(input.toolDefinitions ?? []) }),
+          ))
     const requestTools = (input.toolDefinitions ?? []).filter(
       (tool) => !input.activeToolIDs || input.activeToolIDs.includes(tool.id),
     )
@@ -132,48 +136,58 @@ export namespace AgentTurn {
           toolDefinitions: requestTools,
         })
       : undefined
+    const lease = await instanceState.recovery.acquire(
+      providerRetryKey(input.model, prepared?.provider),
+      input.abort,
+      recovery,
+    )
     try {
-      return await instanceState.recovery.stream(providerRetryKey(input.model, prepared?.provider), input.abort, () =>
-        RolloutCall.stream(
-          {
-            ...attribution,
-            usageRole: usageRole ?? "auxiliary",
-            retryIndex,
-            agent: input.agent.name,
-            model: {
-              providerID: input.model.providerID,
-              modelID: input.model.id,
-              apiModelID: input.model.api?.id,
-              sdk: input.model.api?.npm ?? "unknown",
-              pricing: input.model.pricing ?? null,
-              billingMode: input.model.billingMode ?? "unknown",
-              limits: input.model.limit,
-            },
-            request: JSON.parse(
-              JSON.stringify({
-                messages: input.messages,
-                system: prepared?.system ?? input.system,
-                lateSystem: input.lateSystem,
-                promptSuffix: input.promptSuffix,
-                contextSources: provenance
-                  ? ContextUsage.sourceIndex({
-                      messages: input.messages,
-                      system: prepared?.system ?? input.system,
-                      lateSystem: input.lateSystem,
-                      provenance,
-                    })
-                  : undefined,
-                tools: requestTools,
-                toolChoice: input.toolChoice,
-                params: prepared
-                  ? { temperature: prepared.params.temperature, topP: prepared.params.topP, topK: prepared.params.topK }
-                  : undefined,
-                maxOutputTokens: input.maxOutputTokens,
-                modelSelection: input.modelSelection,
-              }),
-            ),
+      return await RolloutCall.stream(
+        {
+          ...attribution,
+          usageRole: usageRole ?? "auxiliary",
+          retryIndex,
+          agent: input.agent.name,
+          model: {
+            providerID: input.model.providerID,
+            modelID: input.model.id,
+            apiModelID: input.model.api?.id,
+            sdk: input.model.api?.npm ?? "unknown",
+            pricing: input.model.pricing ?? null,
+            billingMode: input.model.billingMode ?? "unknown",
+            limits: input.model.limit,
           },
-          async (archive) => {
+          request: JSON.parse(
+            JSON.stringify({
+              userMetadata,
+              messages: input.messages,
+              system: prepared?.system ?? input.system,
+              lateSystem: input.lateSystem,
+              promptSuffix: input.promptSuffix,
+              contextSources: provenance
+                ? ContextUsage.sourceIndex({
+                    messages: input.messages,
+                    system: prepared?.system ?? input.system,
+                    lateSystem: input.lateSystem,
+                    provenance,
+                  })
+                : undefined,
+              tools: requestTools,
+              toolChoice: input.toolChoice,
+              params: prepared
+                ? {
+                    temperature: prepared.params.temperature,
+                    topP: prepared.params.topP,
+                    topK: prepared.params.topK,
+                  }
+                : undefined,
+              maxOutputTokens: input.maxOutputTokens,
+              modelSelection: input.modelSelection,
+            }),
+          ),
+        },
+        (archive) =>
+          lease.stream(async () => {
             if (!instanceState.accepting || instanceState.stopPromise) throw new Error("Agent worker pool is stopping")
             if (instanceState.inProcessStream) {
               onPhase?.("waiting_model")
@@ -186,14 +200,14 @@ export namespace AgentTurn {
             const result = await instanceState.pool.run({ ...turnInput, prepared: prepared!, archive, onPhase })
             const contextUsageDraft = startContextUsageDraft(input, prepared!.system, provenance)
             return { ...result, contextUsageDraft }
-          },
-          () => {
-            if (attribution.owner.kind === "session")
-              SessionManager.signalAbort(attribution.owner.sessionID, { rootID: attribution.runID })
-          },
-        ),
+          }),
+        () => {
+          if (attribution.owner.kind === "session")
+            SessionManager.signalAbort(attribution.owner.sessionID, { rootID: attribution.runID })
+        },
       )
     } catch (error) {
+      lease.release()
       if (RolloutRecordingError.isInstance(error) && attribution.owner.kind === "session") {
         SessionManager.signalAbort(attribution.owner.sessionID, { rootID: attribution.runID })
       }

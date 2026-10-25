@@ -25,10 +25,11 @@
     "./config-schema": "./src/config-schema.ts",
     "./http": "./src/http.ts",
     "./migration": "./src/migration.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/channel-clarus",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -50,7 +51,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -73,6 +73,20 @@
       "@ericsanchezok/synergy-channels": "1.1.26",
       "@ericsanchezok/synergy-holos": "1.1.26",
       "@ericsanchezok/synergy-agenda": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "channel-clarus",
+          "owner": "channel-clarus",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Channel Clarus",
+          "description": "Provide channel clarus capabilities.",
+          "component": "channel-clarus"
+        }
+      ]
     }
   },
   "peerDependencies": {

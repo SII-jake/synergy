@@ -1,9 +1,11 @@
+import { readFeaturePreferences } from "@ericsanchezok/synergy-util/feature-config"
 import fs from "node:fs/promises"
 import path from "node:path"
 import os from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { z } from "zod"
 import { serialize } from "node:v8"
+import { runtimeStartupLine } from "@ericsanchezok/synergy-util/runtime-startup"
 import {
   prepareInstalledLaunch,
   verifyInstalledWorkerPlan,
@@ -40,6 +42,8 @@ export async function launch() {
     throw new Error("An installed worker requires its parent installation pin")
   const installationRoot =
     runner && process.env.SYNERGY_INSTALLATION_PIN ? path.resolve(process.env.SYNERGY_INSTALLATION_ROOT ?? root) : root
+  if (!runner && process.env.SYNERGY_DESKTOP_STARTUP_PROGRESS === "1")
+    process.stdout.write(runtimeStartupLine({ phase: "runtime", state: "opening", stage: "installation" }))
   const generation = await prepareInstalledLaunch(installationRoot, {
     version,
     ...(!standalone ? { installedCore: path.dirname(fileURLToPath(new URL("../package.json", import.meta.url))) } : {}),
@@ -93,17 +97,20 @@ export async function launch() {
       return
     }
   }
-  const components =
+  const composition =
     runner && runner !== "__storage-maintenance-runner"
-      ? []
+      ? { components: [], features: undefined, maintenance: [] }
       : await loadInstalledComponents(
           generation,
           process.env.SYNERGY_COMPONENTS
             ? z.record(z.string(), z.string()).parse(JSON.parse(process.env.SYNERGY_COMPONENTS))
             : undefined,
-          { desktop: process.env.SYNERGY_DESKTOP_BROWSER === "1" },
+          {
+            desktop: process.env.SYNERGY_DESKTOP_BROWSER === "1",
+            ...(await readFeaturePreferences(path.join(root, "config"))),
+          },
         )
-  await cli.main(components, resumeWorker)
+  await cli.main(composition.components, resumeWorker, composition)
 }
 
 if (import.meta.main) {

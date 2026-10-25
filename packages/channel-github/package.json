@@ -21,17 +21,18 @@
     "./config-schema": "./src/config-schema.ts",
     "./http": "./src/http.ts",
     "./tool-policy": "./src/tool-policy.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/channel-github",
     "test:ci": "bun ../testing/script/test-ci.ts",
     "test:coverage": "bun ../testing/script/coverage-run.ts"
   },
   "dependencies": {
-    "@clack/prompts": "1.0.0-alpha.1",
+    "@clack/prompts": "1.8.1",
     "@ericsanchezok/synergy-channels": "workspace:*",
     "@ericsanchezok/synergy-github": "workspace:*",
     "@ericsanchezok/synergy-harness": "workspace:*",
@@ -44,7 +45,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -65,6 +65,20 @@
     "packages": {
       "@ericsanchezok/synergy-channels": "1.1.26",
       "@ericsanchezok/synergy-github": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "channel-github",
+          "owner": "channel-github",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Channel Github",
+          "description": "Provide channel github capabilities.",
+          "component": "channel-github"
+        }
+      ]
     }
   },
   "peerDependencies": {

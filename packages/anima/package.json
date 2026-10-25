@@ -15,10 +15,11 @@
     "./prompts/anima.txt": "./src/prompts/anima.txt",
     "./reload": "./src/reload.ts",
     "./schedule": "./src/schedule.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/anima",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -37,7 +38,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "croner": "10.0.1",
     "typescript": "catalog:"
   },
@@ -62,6 +62,20 @@
       "@ericsanchezok/synergy-library": "1.1.26",
       "@ericsanchezok/synergy-note": "1.1.26",
       "@ericsanchezok/synergy-agenda": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "anima",
+          "owner": "anima",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Anima",
+          "description": "Provide anima capabilities.",
+          "component": "anima"
+        }
+      ]
     }
   },
   "peerDependencies": {

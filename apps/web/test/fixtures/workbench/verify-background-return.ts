@@ -32,15 +32,25 @@ const inference = Bun.serve({
       messages?: { role: string; content: unknown }[]
     }
     const key = JSON.stringify(input.messages ?? []).match(/background-return-([\w-]+)/)?.[1]
-    if (input.model === "background-aux" || !key)
+    if (input.model === "background-aux" || !key) {
+      const message = { role: "assistant", content: "Background return acceptance" }
+      if (input.stream)
+        return new Response(
+          [
+            { choices: [{ index: 0, delta: message, finish_reason: null }] },
+            { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
+          ]
+            .map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`)
+            .join("") + "data: [DONE]\n\n",
+          { headers: { "Content-Type": "text/event-stream" } },
+        )
       return Response.json({
         id: "aux",
         object: "chat.completion",
-        choices: [
-          { index: 0, message: { role: "assistant", content: "Background return acceptance" }, finish_reason: "stop" },
-        ],
+        choices: [{ index: 0, message, finish_reason: "stop" }],
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
       })
+    }
     return new Response(
       new ReadableStream({
         start(controller) {
@@ -136,7 +146,7 @@ try {
       const errors: string[] = []
       page.on("pageerror", (error) => errors.push(error.message))
       const reads = new Map<string, number>()
-      const traffic = { frames: 0, bytes: 0, contentBytes: 0 }
+      const traffic = { frames: 0, bytes: 0, contentBytes: 0, contentKinds: {} as Record<string, number> }
       page.on("request", (request) => {
         if (request.url().includes("/content") && request.url().includes(`/session/${session.id}/`))
           reads.set(request.url(), (reads.get(request.url()) ?? 0) + 1)
@@ -146,13 +156,45 @@ try {
           traffic.frames++
           traffic.bytes += typeof payload === "string" ? Buffer.byteLength(payload) : payload.length
           const event = JSON.parse(String(payload)).payload
-          if (event?.properties?.summary?.sessionID === session.id && event.properties.content)
-            traffic.contentBytes += Buffer.byteLength(JSON.stringify(event.properties.content))
+          if (event?.properties?.summary?.sessionID === session.id && event.properties.content) {
+            const bytes = Buffer.byteLength(JSON.stringify(event.properties.content))
+            traffic.contentBytes += bytes
+            const kind = String(event.properties.content.kind)
+            traffic.contentKinds[kind] = (traffic.contentKinds[kind] ?? 0) + bytes
+          }
         }),
       )
+      await page.addInitScript((sessionID) => {
+        const state = window as unknown as { backgroundInterestReleased: boolean; interestGeneration: number }
+        const send = WebSocket.prototype.send
+        WebSocket.prototype.send = function (data) {
+          send.call(this, data)
+          if (typeof data !== "string") return
+          const payload = JSON.parse(data).payload as {
+            type: string
+            properties: { generation: number; parts: { sessionID: string }[]; active?: { sessionID: string } }
+          }
+          if (payload?.type !== "client.view.interests" && payload?.type !== "client.content.interests") return
+          const generation = payload.properties.generation
+          state.interestGeneration = generation
+          state.backgroundInterestReleased = false
+          if (
+            payload.properties.active?.sessionID === sessionID ||
+            payload.properties.parts.some((part) => part.sessionID === sessionID)
+          )
+            return
+          const acknowledged = (event: MessageEvent) => {
+            if (typeof event.data !== "string" || JSON.parse(event.data).payload?.type !== "server.pong") return
+            this.removeEventListener("message", acknowledged)
+            if (state.interestGeneration === generation) state.backgroundInterestReleased = true
+          }
+          this.addEventListener("message", acknowledged)
+          send.call(this, JSON.stringify({ payload: { type: "client.ping" } }))
+        }
+      }, session.id)
       const route = `${url.origin}/aG9tZQ/session/`
       await page.goto(route + session.id)
-      await client.session.promptAsync(
+      await client.session.input(
         {
           scopeID: "home",
           sessionID: session.id,
@@ -196,12 +238,22 @@ try {
       const before = Object.fromEntries(reads)
       await page.getByText(peer.title, { exact: true }).first().click()
       await page.waitForURL(route + peer.id)
-      const hiddenTraffic = { ...traffic }
+      await page.waitForFunction(
+        () => (window as unknown as { backgroundInterestReleased: boolean }).backgroundInterestReleased,
+      )
+      const hiddenTraffic = { ...traffic, contentKinds: { ...traffic.contentKinds } }
       const hiddenReads = Object.fromEntries(reads)
       streams.get(key)!.append(addition)
       if (ended) {
         streams.get(key)!.finish()
         await wait(async () => (await client.session.statuses(options)).data[session.id]?.type !== "busy")
+        const messages = (await client.session.messages({ scopeID: "home", sessionID: session.id }, options)).data
+        const assistants = messages.filter((message) => message.info.role === "assistant")
+        assert.ok(
+          assistants.length > 0 &&
+            assistants.every((message) => message.info.role === "assistant" && !message.info.error),
+        )
+        assert.ok(assistants.some((message) => message.info.role === "assistant" && message.info.finish === "stop"))
       }
       await page.waitForTimeout(400)
       const afterHidden = Object.fromEntries(reads)
@@ -209,6 +261,12 @@ try {
         frames: traffic.frames - hiddenTraffic.frames,
         bytes: traffic.bytes - hiddenTraffic.bytes,
         contentBytes: traffic.contentBytes - hiddenTraffic.contentBytes,
+        contentKinds: Object.fromEntries(
+          Object.entries(traffic.contentKinds).map(([kind, bytes]) => [
+            kind,
+            bytes - (hiddenTraffic.contentKinds[kind] ?? 0),
+          ]),
+        ),
       }
       const cdp = await context.newCDPSession(page)
       let image = 0

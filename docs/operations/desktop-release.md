@@ -11,6 +11,8 @@ Stable desktop updates use `electron-updater` against the GitHub Release metadat
 
 On first launch after an upgrade, Desktop displays saved-data migration progress and waits for advancing work before opening the application. Optional database rewrites require an explicit maintenance action in Settings → Storage or the recovery page. Managed Desktop refuses maintenance while work is active, stops only its own server, uses the matching bundled CLI, and restarts after the format commits. Return to Synergy cancels at a durable boundary and opens the committed data. External-server mode provides host-side instructions. Failed launches offer Retry, Continue maintenance and Export diagnostics; diagnostic export does not open storage. Verify both a fresh install and an upgrade that exceeds the ordinary startup deadline; see [startup waiting limits](../reference/development.md#development-modes).
 
+Managed launcher module verification and offline upgrades report an installation stage before Runtime initialization. This stage uses the existing five-minute inactivity budget; the ordinary thirty-second health deadline must not terminate a working module upgrade before it can announce Runtime readiness.
+
 Runtime environment:
 
 - `SYNERGY_DESKTOP_CHANNEL=dev|stable`
@@ -36,6 +38,8 @@ Native unread indicators use `build/unread-overlay.png` for the Windows taskbar 
 
 ## Release Artifacts
 
+macOS Desktop requires macOS 13 or later. Installer and updater metadata must retain that minimum alongside the bundled Electron version.
+
 Recommended Desktop installer artifacts:
 
 - `Synergy-darwin-x64-${version}.pkg`
@@ -60,7 +64,7 @@ The Linux `.deb` depends on the system `bubblewrap` package. Linux portable arti
 
 Desktop Browser uses the application's bundled Electron engine. The full sealed module seed includes `synergy-browser-runtime` for Desktop selection, while CLI/Web leave that capability inactive. Browser pages, native broker and sandboxed page-prompt preload ship in Desktop. No independent Browser Host archives, Chromium manifests, trust keys or browser installer are release inputs.
 
-Compiled core and full artifacts share the thin CLI launcher. The complete dependency tree lives in `runtime/`, with a sealed `generation.json` and exactly one Harness module. Core selects the core preset; the Web product selects the Web preset. Desktop adds its Browser component before Runtime registration. Desktop never recursively embeds its own application installer.
+Compiled core and full artifacts share the thin CLI launcher. The complete dependency tree lives in `runtime/`, with a sealed `generation.json` and exactly one Harness module. The `core` artifact selects the `core` preset; the Web product selects the Web preset. Desktop adds its Browser component before Runtime registration. Desktop never recursively embeds its own application installer.
 
 Resources belong to installed packages inside `runtime/node_modules`: Library carries its bundled embedding module and ONNX Web WASM in `dist/lib/onnxruntime-web`; Connections carries SVG WASM, Noto Sans SC fonts and license notices in `dist/lib/resvg-wasm`, and resolves the Holos CLI through its declared dependency. The target-specific `synergy-native-*` package owns PTY, watcher, sandbox and macOS SQLite binaries. Web assets belong to `synergy-web-app/app`. No optional module resolves resources from the release runner checkout or requires executable-adjacent copies.
 
@@ -70,7 +74,7 @@ The curl installer downloads the CLI checksum asset beside the selected archive 
 
 musl Linux archives (`synergy-linux-*-musl`) intentionally exclude the glibc-only ast-grep and sqlite-vec platform packages because no musl-compatible release assets exist for them; their module seeds omit those packages. Every Linux target, glibc or musl, ships its matching watcher binding through a distinct native package. glibc Linux, macOS, and Windows archives require all native helpers and fail packaging when any of them is missing.
 
-Linux watcher assets are built from pinned Parcel 2.5.6 source with the EINTR patch and checked for the `parcel-2.5.6-eintr-1` marker at load time. Upgrade the executable and its matching assets together: a new executable with an old unpatched binding refuses file watching. Reinstall the matching runtime distribution to repair an incomplete installed upgrade; source checkouts use `bun dev prepare` with Docker available.
+Linux watcher assets are built from pinned Parcel 2.6.0 source with the EINTR patch and checked for the `parcel-2.6.0-eintr-1` marker at load time. Upgrade the executable and its matching assets together: a new executable with an old unpatched binding refuses file watching. Reinstall the matching runtime distribution to repair an incomplete installed upgrade; source checkouts use `bun dev prepare` with Docker available.
 
 All Linux watcher targets require the system C++ runtime libraries listed in the [watcher build reference](../../packages/local-runtime/script/watcher/README.md). Keep the glibc x64/arm64 Bun coexistence and signal-recovery checks passing before publishing the built bindings.
 
@@ -83,7 +87,7 @@ Updater metadata expected on stable releases:
 
 ## Installable module and application packages
 
-The candidate publishes generic workspace modules and all eight target-specific native packages before their consumers. Core/full/Web/Desktop presets are declarative selections; the existing product wrapper remains the complete Web distribution. Both compiled profiles use `packages/cli/src/launcher.ts`. Native CI builds PTY libraries on matching hosts (including Windows ARM64 for the core), Linux watcher bindings and sandbox helpers, and universal macOS SQLite. Release jobs download the verified assets; static package validation consumes the same JavaScript archives as publication.
+The candidate publishes generic workspace modules and all eight target-specific native packages before their consumers. `core`/`full`/Web/Desktop presets are declarative selections; the existing product wrapper remains the complete Web distribution. Both compiled profiles use `packages/cli/src/launcher.ts`. Native CI builds PTY libraries on matching hosts (including Windows ARM64 for the core), Linux watcher bindings and sandbox helpers, and universal macOS SQLite. Release jobs download the verified assets; static package validation consumes the same JavaScript archives as publication.
 
 Each native Desktop packaging job writes a `synergy-desktop-app-<platform>.json` receipt binding its portable archive checksum and executable to the actual signing identity. macOS requires the configured team and notarization. Windows records a valid Authenticode publisher when signed; the existing unsigned-distribution policy records checksum-only verification, and signing continuity still prevents a signed release from becoming unsigned. The upload job verifies the receipts against the uploaded files and publishes `@ericsanchezok/synergy-desktop-app`. Finalization verifies and promotes every declared module and the Desktop application package before completing the release.
 

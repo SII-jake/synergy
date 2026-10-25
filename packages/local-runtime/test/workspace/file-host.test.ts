@@ -5,6 +5,8 @@ import { tmpdir } from "@ericsanchezok/synergy-harness/test/support/fixture"
 import { NativeWorkspaceFiles } from "../../src/workspace/file-host"
 import { WorkspaceCoordinator } from "../../src/workspace/coordinator"
 import { WorkspaceTree } from "@ericsanchezok/synergy-harness/workspace/tree"
+import { WorkspaceErrors } from "@ericsanchezok/synergy-harness/workspace/errors"
+import { createHash } from "node:crypto"
 
 test("detaching an unavailable directory mount releases only its receipt and still honors active ownership", async () => {
   await using tmp = await tmpdir()
@@ -24,6 +26,9 @@ test("detaching an unavailable directory mount releases only its receipt and sti
     await fs.mkdir(root)
     await Bun.write(path.join(root, "file"), "replacement")
     await expect(host.inspect(reference)).rejects.toThrow("changed")
+    await expect(
+      host.checkpoint({ id: "completed-execution", mount: reference, executionID: "execution" }),
+    ).rejects.toBeInstanceOf(WorkspaceErrors.DirectoryIdentityChangedError)
     await expect(host.read({ mount: reference, path: "file", maximumBytes: 100 })).rejects.toThrow("changed")
     await expect(host.detach({ ...reference, generation: 2 })).rejects.toThrow("changed")
     const held = await coordinator.acquire({
@@ -75,8 +80,43 @@ test("detaching a replaced materialized mount cannot delete the replacement dire
     await fs.rename(mount.path, mount.path + "-previous")
     await fs.mkdir(mount.path)
     await Bun.write(path.join(mount.path, "file"), "replacement")
+    await expect(host.checkpoint({ id: "materialized-checkpoint", mount })).rejects.not.toBeInstanceOf(
+      WorkspaceErrors.DirectoryIdentityChangedError,
+    )
     await expect(host.detach(mount)).rejects.toThrow("changed")
     expect(await Bun.file(path.join(mount.path, "file")).text()).toBe("replacement")
+  } finally {
+    await host.close()
+  }
+})
+
+test("incomparable directory identities do not authorize terminal checkpoint failure", async () => {
+  await using tmp = await tmpdir()
+  const root = path.join(tmp.path, "workspace")
+  await fs.mkdir(root)
+  const directory = path.join(tmp.path, "receipts")
+  const host = new NativeWorkspaceFiles({
+    directory,
+    materializationRoot: path.join(tmp.path, "views"),
+    coordinator: new WorkspaceCoordinator({ directory: path.join(tmp.path, "claims") }),
+  })
+  const reference = { id: "mount", workspaceID: "workspace", generation: 1 }
+  try {
+    const mount = await host.mount({ ...reference, readOnly: false, source: { kind: "directory", path: root } })
+    const filename = path.join(directory, "mounts", createHash("sha256").update(reference.id).digest("hex"))
+    const receipt = await Bun.file(filename).json()
+    for (const physicalID of [
+      "unverified",
+      mount.physicalID.startsWith("volume-v1:") ? "1:1:1" : "volume-v1:missing-volume:1:1",
+    ]) {
+      await Bun.write(filename, JSON.stringify({ ...receipt, mount: { ...receipt.mount, physicalID } }))
+      await expect(host.checkpoint({ id: "checkpoint", mount: reference })).rejects.toThrow(
+        "Workspace directory changed",
+      )
+      await expect(host.checkpoint({ id: "checkpoint", mount: reference })).rejects.not.toBeInstanceOf(
+        WorkspaceErrors.DirectoryIdentityChangedError,
+      )
+    }
   } finally {
     await host.close()
   }
@@ -133,6 +173,62 @@ test("active file host retains a mutation until its checkpoint is acknowledged a
   await host.detach(reference)
   expect(await Bun.file(path.join(root, "file")).text()).toBe("saved")
 })
+
+test.skipIf(process.platform === "win32")(
+  "an interrupted write with matching bytes but a different explicit mode remains unknown without replay",
+  async () => {
+    await using tmp = await tmpdir()
+    const root = path.join(tmp.path, "workspace")
+    await fs.mkdir(root)
+    const filename = path.join(root, "file")
+    await Bun.write(filename, "saved")
+    await fs.chmod(filename, 0o640)
+    const inode = (await fs.stat(filename)).ino
+    const options = {
+      directory: path.join(tmp.path, "receipts"),
+      materializationRoot: path.join(tmp.path, "views"),
+      coordinator: new WorkspaceCoordinator({ directory: path.join(tmp.path, "claims") }),
+      owner: {
+        get uid(): number {
+          throw new Error("write interrupted before publication")
+        },
+        gid: process.getgid!(),
+      },
+    }
+    const mount = { id: "mount", workspaceID: "workspace", generation: 1 }
+    const input = {
+      id: "write-mode",
+      mount,
+      path: "file",
+      data: Buffer.from("saved").toString("base64"),
+      expectedVersion: `sha256:${WorkspaceTree.hash(Buffer.from("saved"))}`,
+      mode: 0o751,
+    }
+    const host = new NativeWorkspaceFiles(options)
+    try {
+      await host.mount({ ...mount, readOnly: false, source: { kind: "directory", path: root } })
+      await expect(host.write(input)).rejects.toThrow("write interrupted before publication")
+      expect((await host.checkpointStatus(input.id))?.state).toBe("pending")
+    } finally {
+      await host.close()
+    }
+    const recovered = new NativeWorkspaceFiles(options)
+    try {
+      await expect(recovered.write(input)).rejects.toThrow("outcome is unknown")
+      expect((await recovered.checkpointStatus(input.id))?.state).toBe("pending")
+      expect((await fs.stat(filename)).ino).toBe(inode)
+      expect((await fs.stat(filename)).mode & 0o777).toBe(0o640)
+      expect(await Bun.file(filename).text()).toBe("saved")
+      await fs.chmod(filename, input.mode)
+      const checkpoint = await recovered.write(input)
+      expect((await fs.stat(filename)).ino).toBe(inode)
+      expect(await recovered.write(input)).toEqual(checkpoint)
+      await recovered.acknowledge(input.id)
+    } finally {
+      await recovered.close()
+    }
+  },
+)
 
 test("closing a file host cancels queued mutations without writing after shutdown", async () => {
   await using tmp = await tmpdir()

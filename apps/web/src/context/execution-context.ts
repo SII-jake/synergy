@@ -21,7 +21,13 @@ export function createExecutionContext(input: {
   active: Accessor<boolean>
   connectionVersion: Accessor<number>
   selected: Accessor<string>
-  subscribe: (receive: (event: EventExecutionUpdated["properties"]) => void) => () => void
+  subscribe: (
+    receive: (
+      event: Pick<EventExecutionUpdated["properties"], "sessionID" | "revision" | "contextUpserts"> & {
+        total?: number
+      },
+    ) => void,
+  ) => () => void
 }) {
   const [state, setState] = createStore<{
     items: ExecutionContextSnapshot[]
@@ -127,6 +133,7 @@ export function createExecutionContext(input: {
       ).length
       setState({ revision: Math.max(page.revision, state.revision), total: Math.max(state.total, page.total + added) })
       if (older || !browsingEarlier) setState("nextCursor", page.nextCursor)
+      return true
     } catch {
       if (current === request && !controller.signal.aborted) setState("error", true)
     } finally {
@@ -218,7 +225,7 @@ export function createExecutionContext(input: {
           { key: "callID" },
         ),
       )
-      setState({ revision: event.revision, total: state.total + added })
+      setState({ revision: event.revision, total: event.total ?? state.total + added })
     }),
   )
   onCleanup(() => {

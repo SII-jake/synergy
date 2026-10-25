@@ -58,6 +58,7 @@ export function SubmissionFixture(props: { locale(): void }) {
     context: [],
     notes: [],
     sessions: [],
+    quotes: [],
     attachments: new URL(location.href).searchParams.has("image")
       ? Array.from({ length: new URL(location.href).searchParams.has("many") ? 8 : 1 }, (_, index) => ({
           type: "attachment",
@@ -85,6 +86,7 @@ export function SubmissionFixture(props: { locale(): void }) {
     turnProjection: projection,
     activityDisplay: () => "balanced",
     isWorking: () => status().type === "busy",
+    historyMode: () => "latest",
     scrolledUp: () => false,
     compactReasoning: () => false,
     canRewind: () => false,

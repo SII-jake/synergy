@@ -53,7 +53,13 @@ function testModel(): Provider.Model {
   }
 }
 
-const testUsage = { inputTokens: 1, outputTokens: 0, totalTokens: 1 }
+const testUsage = {
+  inputTokens: 1,
+  outputTokens: 0,
+  totalTokens: 1,
+  inputTokenDetails: { noCacheTokens: undefined, cacheReadTokens: undefined, cacheWriteTokens: undefined },
+  outputTokenDetails: { textTokens: undefined, reasoningTokens: undefined },
+}
 
 async function run(
   mode:
@@ -63,6 +69,7 @@ async function run(
     | "reused"
     | "cancel"
     | "tls"
+    | "mixed-network"
     | "empty"
     | "empty-then-text"
     | "reasoning-only"
@@ -194,7 +201,8 @@ async function run(
               const failed =
                 ((mode === "stream" || mode === "reused" || mode === "cancel") && attempt === 1) ||
                 mode === "exhausted" ||
-                mode === "tls"
+                mode === "tls" ||
+                (mode === "mixed-network" && attempt <= 10)
               yield { type: "text-start" as const, id: "text" }
               yield {
                 type: "text-delta" as const,
@@ -222,9 +230,13 @@ async function run(
                   type: "error" as const,
                   error:
                     failure ??
-                    (mode === "tls"
-                      ? new Error("unknown certificate verification error")
-                      : Object.assign(new TypeError("getaddrinfo ETIMEOUT example.invalid"), { code: "ETIMEOUT" })),
+                    (mode === "mixed-network" && attempt % 2 === 0
+                      ? Object.assign(new TypeError("unknown certificate verification error"), {
+                          code: "UNKNOWN_CERTIFICATE_VERIFICATION_ERROR",
+                        })
+                      : mode === "tls"
+                        ? new Error("unknown certificate verification error")
+                        : Object.assign(new TypeError("getaddrinfo ETIMEOUT example.invalid"), { code: "ETIMEOUT" })),
                 }
               }
             })(),
@@ -305,14 +317,19 @@ test(
   }),
 )
 
-test(
-  "a failed provider stream cannot execute its proposed tool, and recovery executes once",
-  runtime.bind(async () => {
-    const result = await run("stream")
+test.each(["ETIMEOUT", "ENOTFOUND"])(
+  "a provider %s failure cannot execute its proposed tool, and recovery executes once",
+  runtime.bind(async (code) => {
+    const result = await run(
+      "stream",
+      Object.assign(new TypeError(`getaddrinfo ${code} provider.invalid`), { code, syscall: "getaddrinfo" }),
+    )
     expect(result.calls).toBe(2)
     expect(result.effects).toBe(1)
     expect(result.disposed).toBe(2)
     expect(result.modelCompletions).toBe(1)
+    expect(result.recordedCalls.map((call) => call.retryIndex)).toEqual([0, 1])
+    expect(result.recordedCalls.map((call) => call.status)).toEqual(["failed", "completed"])
     expect(
       result.message.parts
         .filter((part) => part.type === "tool")
@@ -322,25 +339,34 @@ test(
   }),
 )
 
-test(
-  "a failure after tool dispatch never replays the model or side effect",
-  runtime.bind(async () => {
-    const result = await run("dispatch")
+test.each(["ECONNRESET", "ENOTFOUND"])(
+  "a %s failure after tool dispatch never replays the model or side effect",
+  runtime.bind(async (code) => {
+    const result = await run("dispatch", Object.assign(new Error("post-dispatch failure"), { code }))
     expect(result.calls).toBe(1)
     expect(result.effects).toBe(1)
     expect(result.message.info).toMatchObject({ finish: "error" })
   }),
 )
 
-test(
-  "provider retries stop at the attempt budget and persist a terminal failure",
-  runtime.bind(async () => {
-    const result = await run("exhausted")
+test.each(["ETIMEOUT", "ENOTFOUND"])(
+  "provider %s retries stop at the attempt budget and persist a terminal failure",
+  runtime.bind(async (code) => {
+    const result = await run(
+      "exhausted",
+      Object.assign(new TypeError(`getaddrinfo ${code} provider.invalid`), { code, syscall: "getaddrinfo" }),
+    )
     expect(result.calls).toBe(1 + SessionRetry.RETRY_MAX_ATTEMPTS)
     expect(result.effects).toBe(0)
     expect(result.disposed).toBe(result.calls)
     expect(result.modelCompletions).toBe(1)
-    expect(result.message.info).toMatchObject({ finish: "error", error: { name: "APIError" } })
+    expect(result.recordedCalls.map((call) => call.retryIndex)).toEqual(
+      Array.from({ length: result.calls }, (_, index) => index),
+    )
+    expect(result.message.info).toMatchObject({
+      finish: "error",
+      error: { name: "APIError", data: { isRetryable: true, metadata: { networkKind: "transient", code } } },
+    })
   }),
 )
 
@@ -357,7 +383,9 @@ test.each([
       "valid answer",
     ])
     expect(result.recordedCalls.map((call) => call.status)).toEqual(["failed", "completed"])
-    expect(JSON.stringify(MessageV2.projectModelMessages([result.message]).messages)).not.toContain("discard this")
+    expect(JSON.stringify((await MessageV2.projectModelMessages([result.message])).messages)).not.toContain(
+      "discard this",
+    )
   }),
 )
 
@@ -389,7 +417,9 @@ test(
     expect(result.message.parts.filter((part) => part.type === "reasoning").map((part) => part.text)).toEqual([
       "valid reasoning",
     ])
-    expect(JSON.stringify(MessageV2.projectModelMessages([result.message]).messages)).not.toContain("discard this")
+    expect(JSON.stringify((await MessageV2.projectModelMessages([result.message])).messages)).not.toContain(
+      "discard this",
+    )
   }),
 )
 
@@ -440,8 +470,8 @@ test(
   "an unmapped certificate verification failure retries within a bounded budget and persists evidence",
   runtime.bind(async () => {
     const result = await run("tls")
-    expect(result.calls).toBe(1 + SessionRetry.RETRY_TLS_VERIFICATION_MAX_ATTEMPTS)
-    expect(result.calls).toBe(7)
+    expect(result.calls).toBe(1 + SessionRetry.RETRY_MAX_ATTEMPTS)
+    expect(result.calls).toBe(11)
     expect(result.effects).toBe(0)
     expect(result.message.info).toMatchObject({
       finish: "error",
@@ -465,7 +495,22 @@ test(
   runtime.bind(async () => {
     const result = await run("exhausted")
     expect(result.calls).toBe(1 + SessionRetry.RETRY_MAX_ATTEMPTS)
-    expect(result.calls).toBeGreaterThan(1 + SessionRetry.RETRY_TLS_VERIFICATION_MAX_ATTEMPTS)
+    expect(result.calls).toBe(11)
+  }),
+)
+
+test(
+  "mixed transport and TLS failures can recover on the tenth retry without replaying tools",
+  runtime.bind(async () => {
+    const result = await run("mixed-network")
+    expect(result.calls).toBe(11)
+    expect(result.effects).toBe(1)
+    expect(result.recordedCalls.map((call) => call.retryIndex)).toEqual(Array.from({ length: 11 }, (_, index) => index))
+    expect(result.recordedCalls.map((call) => call.status)).toEqual([...Array(10).fill("failed"), "completed"])
+    expect(result.message.info).not.toHaveProperty("error")
+    expect(result.message.parts.filter((part) => part.type === "text").map((part) => part.text)).toEqual([
+      "valid answer",
+    ])
   }),
 )
 

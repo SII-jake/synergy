@@ -41,9 +41,11 @@ import {
   usePrompt,
   UploadedAttachmentPart,
   NoteAttachmentPart,
+  QuoteAttachmentPart,
   SessionAttachmentPart,
 } from "@/context/prompt"
 import { useLayout } from "@/context/layout"
+import { useViewActivity } from "@/context/view-residency"
 import { useSDK } from "@/context/sdk"
 import { useGlobalSync } from "@/context/global-sync"
 import { useSessionTransition } from "@/context/session-transition"
@@ -87,12 +89,9 @@ import { SessionWorkContext } from "@/components/session/work-context"
 import { usePromptSubmit } from "@/components/prompt-input/submit"
 import { usePromptAttachments } from "@/components/prompt-input/attachments-hook"
 import { usePromptEditor } from "@/components/prompt-input/editor-hook"
-import { inlineLength, inlineText } from "@/components/prompt-input/content"
-import {
-  resolvePromptSubmitIntent,
-  shouldAllowPromptSubmit,
-  shouldBlockSubmitForUploadingAttachments,
-} from "@/components/prompt-input/submit-intent"
+import { createPromptPartID, inlineLength, inlineText } from "@/components/prompt-input/content"
+import { registerQuoteTarget } from "@/components/prompt-input/quote-target"
+import { resolvePromptSubmitIntent, shouldAllowPromptSubmit } from "@/components/prompt-input/submit-intent"
 import { createPendingAttachmentTracker } from "@/components/prompt-input/pending-attachments"
 import {
   resolvePromptControlState,
@@ -106,7 +105,7 @@ import { getSemanticIcon } from "@ericsanchezok/synergy-ui/semantic-icon"
 import { resolveBossWorkflowMenuState, resolveLatticeWorkflowMenuState } from "@/components/prompt-input/workflow-menu"
 import {
   blueprintRequestErrorMessage,
-  isTerminalBlueprintLoopStatus,
+  resolveBlueprintLoopState,
   resolveBlueprintSlotDisplay,
   type BlueprintSlotDisplay,
 } from "@/components/prompt-input/blueprint-slot"
@@ -119,27 +118,25 @@ import { useLocale } from "@/context/locale"
 import { translateDescriptor } from "@/locales/translate"
 import { PI } from "./prompt-input-i18n"
 import { EditLightLoopDialog } from "./edit-light-loop-dialog"
-import { LoopStatusEntry, LoopStatusDialog } from "./loop-status-entry"
-import { resolveLoopDisplay, resolveLoopHistoryHint } from "./loop-status"
+import { twinCopy } from "../digital-twin/copy"
+import type { PredictionControlApi } from "../digital-twin/composer"
+import { BlueprintDraftEntry, LoopStatusEntry, LoopStatusDialog } from "./loop-status-entry"
+import { resolveLoopDisplay } from "./loop-status"
 import { createLoopStatusResource } from "./loop-status-resource"
 import { resolveLightLoopActivity } from "./light-loop-control"
 import { WorktreeUnavailableDialog } from "./worktree-unavailable-dialog"
 import { ComposerDocumentController } from "./composer-document"
 import { ComposerPresentation, bindComposerPresentation, expandedComposerKeyAction } from "./composer-presentation"
 import { createAbortRequestController } from "./abort-request"
+import { requestSessionContinue } from "./continue-request"
+import { generateUUID } from "@ericsanchezok/synergy-util/uuid"
 import { ComposerExtensionOutlet } from "@/plugin/registries/composer-extension-registry"
 import { VoiceDictationButton } from "./use-voice-dictation"
+import { AgentSelector } from "./agent-selector"
 import { collectDictationContext } from "./voice-dictation-core"
 import { classifySessionActivity, isWorkingStatus } from "@/utils/session-status"
 
-function sanitizePromptHistory(value: unknown) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value
-  const entries = (value as { entries?: unknown }).entries
-  return {
-    ...value,
-    entries: Array.isArray(entries) ? entries.map(sanitizePrompt) : [],
-  }
-}
+import { sanitizePromptHistory, type PromptHistoryEntry } from "./history"
 
 function WorkflowChip(props: {
   label: string
@@ -206,6 +203,13 @@ const DraftAttachmentPreview = lazy(() =>
   import("@/components/attachment-workbench/draft-preview").then((module) => ({
     default: module.DraftAttachmentPreview,
   })),
+)
+
+const DigitalTwinComposer = lazy(() =>
+  import("../digital-twin/composer").then((module) => ({ default: module.DigitalTwinComposer })),
+)
+const DigitalTwinPredictionButton = lazy(() =>
+  import("../digital-twin/composer").then((module) => ({ default: module.PredictionButton })),
 )
 
 export function createPromptInputController(props: PromptInputProps) {
@@ -294,18 +298,10 @@ export function createPromptInputController(props: PromptInputProps) {
   const storedLightLoop = createMemo(() =>
     params.id ? backendLightLoopActive() || pendingLightLoop() : pendingLightLoop(),
   )
-  const blueprintModeLocked = createMemo(() => !!availableLocalLoop() || !!blueprintBinding()?.loopID)
-  const lightLoopActive = createMemo(
-    () => capabilities.has("light-loop") && !blueprintModeLocked() && storedLightLoop(),
-  )
   const lightLoopInstructions = createMemo(() => {
     const workflow = activeWorkflow()
     return backendLightLoopActive() && workflow?.kind === "lightloop" ? workflow.instructions : undefined
   })
-  const storedPlan = createMemo(
-    () => capabilities.has("blueprint") && (params.id ? activeWorkflow()?.kind === "plan" : pendingPlan()),
-  )
-  const planActive = createMemo(() => !blueprintModeLocked() && storedPlan())
   const bossActive = createMemo(
     () => capabilities.has("boss") && (params.id ? activeWorkflow()?.kind === "boss" : !!pendingBoss()),
   )
@@ -339,23 +335,15 @@ export function createPromptInputController(props: PromptInputProps) {
     undefined,
     { equals: (a, b) => a?.sessionID === b?.sessionID && a?.scopeID === b?.scopeID },
   )
-  const loopHistory = createMemo(() => resolveLoopHistoryHint(view().messagesFor(params.id ?? "")), undefined, {
-    equals: (a, b) => a?.blueprintID === b?.blueprintID && a?.light === b?.light && a?.lightReview === b?.lightReview,
-  })
   const loopStatus = createLoopStatusResource({
     client: sdk.client,
     owner: loopOwner,
     loopID: () => blueprintBinding()?.loopID,
-    lightActive: backendLightLoopActive,
-    lightInstructions: lightLoopInstructions,
-    history: loopHistory,
     reconnect: globalSync.reconnectVersion,
     selection: capabilities.current,
     hasFeature: capabilities.has,
     getBlueprint: async (id, scopeID, signal) =>
       (await sdk.client.blueprint.loop.get({ id, scopeID }, { signal })).data,
-    getTerminal: async (id, scopeID, signal) =>
-      (await sdk.client.workflow.session.getLightloopTerminal({ id, scopeID }, { signal })).data,
   })
   const sessionLoop = loopStatus.blueprint
   createEffect(
@@ -377,8 +365,13 @@ export function createPromptInputController(props: PromptInputProps) {
   /** Resume a paused session from the breakpoint the interruption left behind. */
   const continueSession = async (sessionID = params.id) => {
     if (!sessionID) return
-    const result = await sdk.client.session.continue({ sessionID })
-    if (result.error) throw result.error
+    await requestSessionContinue({
+      client: sdk.client,
+      sessionID,
+      requestID: generateUUID(),
+      pausedSince: info()?.paused?.since,
+      unavailableMessage: i18n._(PI.continueUnavailable),
+    })
   }
 
   /** The destructive gesture: terminalize the interrupted turn and cancel any
@@ -393,12 +386,21 @@ export function createPromptInputController(props: PromptInputProps) {
   /** The BlueprintLoop actually bound to this session, or undefined when there
    *  is none or it already reached a terminal state — cancelling a finished loop
    *  is not what "stop" means, and the store rejects that transition. */
-  const boundLoopID = createMemo(() => {
-    const loopID = params.id ? blueprintBinding()?.loopID : undefined
-    if (!loopID) return undefined
-    const loop = sessionLoop()
-    return loop?.id === loopID && isTerminalBlueprintLoopStatus(loop.status) ? undefined : loopID
-  })
+  const boundLoopID = createMemo(
+    () =>
+      resolveBlueprintLoopState({
+        loop: sessionLoop(),
+        activeLoopID: params.id ? blueprintBinding()?.loopID : undefined,
+      }).activeLoopID,
+  )
+  const blueprintModeLocked = createMemo(() => !!availableLocalLoop() || !!boundLoopID())
+  const lightLoopActive = createMemo(
+    () => capabilities.has("light-loop") && !blueprintModeLocked() && storedLightLoop(),
+  )
+  const storedPlan = createMemo(
+    () => capabilities.has("blueprint") && (params.id ? activeWorkflow()?.kind === "plan" : pendingPlan()),
+  )
+  const planActive = createMemo(() => !blueprintModeLocked() && storedPlan())
 
   const abortController = createAbortRequestController({
     request: () => abortSession(params.id),
@@ -421,6 +423,7 @@ export function createPromptInputController(props: PromptInputProps) {
     setPending: setContinuePending,
   })
   const [abandonPending, setAbandonPending] = createSignal(false)
+  const [predictionApi, setPredictionApi] = createSignal<PredictionControlApi>()
   const abandonController = createAbortRequestController({
     setPending: setAbandonPending,
     request: async () => {
@@ -531,14 +534,10 @@ export function createPromptInputController(props: PromptInputProps) {
   })
   const loopDisplay = createMemo(() =>
     resolveLoopDisplay({
-      localBlueprint: availableLocalLoop(),
       blueprint: sessionLoop(),
       blueprintBinding: blueprintBinding(),
       blueprintUnavailable: loopStatus.blueprintUnavailable(),
       workflow: activeWorkflow(),
-      lightPending: capabilities.has("light-loop") && pendingLightLoop(),
-      lightTerminal: loopStatus.terminal(),
-      awaitingTerminal: loopStatus.awaitingTerminal(),
       status: status(),
     }),
   )
@@ -558,40 +557,50 @@ export function createPromptInputController(props: PromptInputProps) {
     const action = { owner },
       sessionID = params.id,
       scopeID = sessionScopeID(),
+      loopID = boundLoopID(),
       slot = availableLocalLoop()
     setLoopAction(action)
     try {
       if (value.kind === "lightloop" && activeWorkflow()?.kind === "lightloop" && sessionID)
         await sdk.client.workflow.session.cancelLightloop({ id: sessionID, scopeID }, { throwOnError: true })
-      else if (value.kind === "blueprint") {
-        if (boundLoopID() && (!slot || (slot.type === "loop" && slot.loopID === boundLoopID())))
-          await abandonSession(sessionID)
-        else if (slot?.type === "loop")
-          await sdk.client.blueprint.loop.cancel({ id: slot.loopID, scopeID }, { throwOnError: true })
-      }
+      else if (value.kind === "blueprint" && loopID) await abandonSession(sessionID)
       if (sessionKey() !== owner) return
-      if (localArmedLoop() === slot) setLocalArmedLoop(null)
-      if (value.kind === "lightloop" && value.pending) setPendingLightLoop(false)
+      if (slot?.type === "loop" && slot.loopID === loopID && localArmedLoop() === slot) setLocalArmedLoop(null)
     } catch (error) {
       if (sessionKey() === owner) reportControlError(error)
     } finally {
       if (loopAction() === action) setLoopAction(undefined)
     }
   }
+  const [loopDetails, setLoopDetails] = createSignal<{ id: string; owner: string; loopID?: string }>()
+  createEffect(() => {
+    const details = loopDetails()
+    if (details && (!loopDisplay() || sessionKey() !== details.owner || boundLoopID() !== details.loopID)) {
+      workflowDialog.close(details.id)
+    }
+  })
+  onCleanup(() => {
+    const details = untrack(loopDetails)
+    if (details) workflowDialog.close(details.id)
+  })
   const openLoopStatus = () => {
     const owner = sessionKey()
-    workflowDialog.show(() => (
-      <LoopStatusDialog
-        value={() => (sessionKey() === owner ? loopDisplay() : undefined)}
-        onReviewer={() => {
-          const reviewer = loopDisplay()?.reviewerSessionID
-          if (sessionKey() === owner && reviewer) {
-            workflowDialog.close()
-            navigate(`/${params.dir}/session/${reviewer}`)
-          }
-        }}
-      />
-    ))
+    const id = workflowDialog.show(
+      () => (
+        <LoopStatusDialog
+          value={() => (sessionKey() === owner ? loopDisplay() : undefined)}
+          onReviewer={() => {
+            const reviewer = loopDisplay()?.reviewerSessionID
+            if (sessionKey() === owner && reviewer) {
+              if (id) workflowDialog.close(id)
+              navigate(`/${params.dir}/session/${reviewer}`)
+            }
+          }}
+        />
+      ),
+      () => setLoopDetails(undefined),
+    )
+    if (id) setLoopDetails({ id, owner, loopID: boundLoopID() })
   }
   const armedWorkflowKind = createMemo<"plan" | "lightloop" | "lattice" | "boss" | "extension" | undefined>(() => {
     const workflow = activeWorkflow()?.kind
@@ -617,7 +626,7 @@ export function createPromptInputController(props: PromptInputProps) {
       hasBlueprintSlot: !!availableLocalLoop(),
     })
     if (intent === "blocked") return false
-    if (shouldBlockSubmitForUploadingAttachments({ uploading: attachmentsUploading(), intent })) return false
+    if (attachmentsUploading()) return false
     return shouldAllowPromptSubmit({
       intent,
       variantReady: local.model.variant.ready(),
@@ -1249,6 +1258,23 @@ export function createPromptInputController(props: PromptInputProps) {
           },
         ],
       },
+      ...(!layout.isDesktop() && capabilities.has("digital-twin")
+        ? [
+            {
+              id: "prediction",
+              label: i18n._(PI.toolbarAssist),
+              items: [
+                {
+                  id: "predict-next",
+                  label: i18n._(twinCopy.predict),
+                  icon: getSemanticIcon("action.predict"),
+                  disabled: !predictionApi() || predictionApi()!.disabled(),
+                  onSelect: () => predictionApi()?.predict(),
+                },
+              ],
+            },
+          ]
+        : []),
     ]
       .map((section) =>
         section.id === "workflow"
@@ -1496,15 +1522,48 @@ export function createPromptInputController(props: PromptInputProps) {
   const sessionAttachments = createMemo(
     () => prompt.current().filter((part) => part.type === "session") as SessionAttachmentPart[],
   )
+  const quoteAttachments = createMemo(
+    () => prompt.current().filter((part) => part.type === "quote") as QuoteAttachmentPart[],
+  )
   const hasAttachments = createMemo(
-    () => uploadedAttachments().length > 0 || noteAttachments().length > 0 || sessionAttachments().length > 0,
+    () =>
+      uploadedAttachments().length > 0 ||
+      noteAttachments().length > 0 ||
+      sessionAttachments().length > 0 ||
+      quoteAttachments().length > 0,
+  )
+
+  const viewActive = useViewActivity()
+  onCleanup(
+    registerQuoteTarget({
+      // Retained session views stay mounted while hidden, so availability also
+      // follows the active view rather than registration order.
+      available: () => viewActive() && !isReadOnly() && prompt.ready(),
+      accept(input) {
+        const existing = quoteAttachments()
+        if (existing.some((part) => part.text === input.text && part.role === input.role)) return
+        prompt.set(
+          [
+            ...prompt.current(),
+            {
+              type: "quote",
+              id: createPromptPartID(),
+              text: input.text,
+              ...(input.role ? { role: input.role } : {}),
+            },
+          ],
+          prompt.cursor(),
+        )
+        queueScroll()
+      },
+    }),
   )
 
   const MAX_HISTORY = 100
   const [history, setHistory] = persisted(
     { ...Persist.global("prompt-history", ["prompt-history.v1"]), migrate: sanitizePromptHistory },
     createStore<{
-      entries: Prompt[]
+      entries: PromptHistoryEntry[]
     }>({
       entries: [],
     }),
@@ -1512,30 +1571,21 @@ export function createPromptInputController(props: PromptInputProps) {
   const [shellHistory, setShellHistory] = persisted(
     { ...Persist.global("prompt-history-shell", ["prompt-history-shell.v1"]), migrate: sanitizePromptHistory },
     createStore<{
-      entries: Prompt[]
+      entries: PromptHistoryEntry[]
     }>({
       entries: [],
     }),
   )
 
-  const clonePromptParts = (prompt: Prompt): Prompt =>
-    sanitizePrompt(prompt).map((part) => {
-      if (part.type === "text") return { ...part }
-      if (part.type === "attachment") return { ...part }
-      if (part.type === "note") return { ...part }
-      if (part.type === "session") return { ...part }
-      return {
-        ...part,
-        selection: part.selection ? { ...part.selection } : undefined,
-      }
-    })
+  const clonePromptParts = (prompt: Prompt): Prompt => sanitizePrompt(prompt)
 
   const promptLength = (prompt: Prompt) => inlineLength(prompt)
 
-  const applyHistoryPrompt = (p: Prompt, position: "start" | "end") => {
-    const length = position === "start" ? 0 : promptLength(p)
+  const applyHistoryPrompt = (entry: PromptHistoryEntry, position: "start" | "end") => {
+    const length = position === "start" ? 0 : promptLength(entry.prompt)
     setStore("applyingHistory", true)
-    prompt.set(p, length)
+    prompt.set(entry.prompt, length)
+    prompt.setAssistance(entry.assistance)
     requestAnimationFrame(() => {
       editorRef?.focus()
       setCursorPosition(editorRef, length)
@@ -1704,6 +1754,7 @@ export function createPromptInputController(props: PromptInputProps) {
     uploadedAttachments,
     noteAttachments,
     sessionAttachments,
+    quoteAttachments,
     store,
     setStore,
     atOnInput,
@@ -1722,6 +1773,7 @@ export function createPromptInputController(props: PromptInputProps) {
     }),
     applyEdits: editor.applyDocumentEdits,
     isEditableRange: editor.isEditableRange,
+    assistance: { read: prompt.assistance, write: prompt.setAssistance },
   })
   const [composerVersion, setComposerVersion] = createSignal(0)
   const unsubscribeComposer = composerDocument.subscribe(() => setComposerVersion((value) => value + 1))
@@ -1855,18 +1907,23 @@ export function createPromptInputController(props: PromptInputProps) {
     pendingUploads,
   })
 
-  const addToHistory = (prompt: Prompt, mode: "normal" | "shell") => {
-    const text = inlineText(prompt).trim()
-    const hasAttachment = prompt.some(
-      (part) => part.type === "attachment" || part.type === "note" || part.type === "session",
+  const addToHistory = (parts: Prompt, mode: "normal" | "shell") => {
+    const text = inlineText(parts).trim()
+    const hasAttachment = parts.some(
+      (part) => part.type === "attachment" || part.type === "note" || part.type === "session" || part.type === "quote",
     )
     if (!text && !hasAttachment) return
 
-    const entry = clonePromptParts(prompt)
+    const entry = { prompt: clonePromptParts(parts), assistance: prompt.assistance() }
     const currentHistory = mode === "shell" ? shellHistory : history
     const setCurrentHistory = mode === "shell" ? setShellHistory : setHistory
     const lastEntry = currentHistory.entries[0]
-    if (lastEntry && isPromptEqual(lastEntry, entry)) return
+    if (
+      lastEntry &&
+      isPromptEqual(lastEntry.prompt, entry.prompt) &&
+      JSON.stringify(lastEntry.assistance) === JSON.stringify(entry.assistance)
+    )
+      return
 
     setCurrentHistory("entries", (entries) => [entry, ...entries].slice(0, MAX_HISTORY))
   }
@@ -1878,7 +1935,7 @@ export function createPromptInputController(props: PromptInputProps) {
     if (direction === "up") {
       if (entries.length === 0) return false
       if (current === -1) {
-        setStore("savedPrompt", clonePromptParts(prompt.current()))
+        setStore("savedPrompt", { prompt: clonePromptParts(prompt.current()), assistance: prompt.assistance() })
         setStore("historyIndex", 0)
         applyHistoryPrompt(entries[0], "start")
         return true
@@ -1906,7 +1963,7 @@ export function createPromptInputController(props: PromptInputProps) {
         setStore("savedPrompt", null)
         return true
       }
-      applyHistoryPrompt(DEFAULT_PROMPT, "end")
+      applyHistoryPrompt({ prompt: DEFAULT_PROMPT }, "end")
       return true
     }
 
@@ -1923,14 +1980,11 @@ export function createPromptInputController(props: PromptInputProps) {
     const completion = activeCompletion()
     if (event.key === "Tab" && completion && !store.popover) {
       event.preventDefault()
-      void composerDocument.applyEdits({
-        revision: completion.revision,
-        edits: [{ range: { start: completion.position, end: completion.position }, text: completion.text }],
-      })
+      void composerDocument.acceptCompletion()
       return
     }
     if (event.key === "Escape" && completion) {
-      composerDocument.selectionChanged()
+      composerDocument.dismissCompletion()
       event.preventDefault()
       return
     }
@@ -2096,6 +2150,7 @@ export function createPromptInputController(props: PromptInputProps) {
     uploadedAttachments,
     noteAttachments,
     sessionAttachments,
+    quoteAttachments,
     attachmentsUploading,
     attachmentsFailed,
     selectedControlProfile,
@@ -2122,7 +2177,6 @@ export function createPromptInputController(props: PromptInputProps) {
     addToHistory,
     frontendCommands: () => command.options,
     working,
-    abort,
     editor: editorElement,
     queueScroll,
     onWorkspaceUnavailable: (request) => {
@@ -2209,6 +2263,79 @@ export function createPromptInputController(props: PromptInputProps) {
     requestAnimationFrame(() => void handleSubmit(new Event("submit", { cancelable: true })))
   })
 
+  const permissionSelector = () => (
+    <PermissionModeSelector
+      switching={() => store.switchingProfile}
+      activeMode={activePermissionMode}
+      selectedProfile={selectedControlProfile}
+      updateProfile={updateControlProfile}
+    />
+  )
+  const workflowChips = () => (
+    <>
+      <Show when={planActive()}>
+        <WorkflowChip
+          label={i18n._(PI.exitPlanLabel)}
+          ariaLabel={i18n._(PI.exitPlan)}
+          tooltip={i18n._(PI.exitPlan)}
+          icon={getSemanticIcon("prompt.plan")}
+          working={working}
+          onCancel={togglePlan}
+        />
+      </Show>
+      <Show when={latticeActive()}>
+        <WorkflowChip
+          label={i18n._(PI.cancelLatticeLabel)}
+          ariaLabel={i18n._(PI.cancelLattice)}
+          tooltip={i18n._(PI.cancelLattice)}
+          icon={getSemanticIcon("prompt.lattice")}
+          working={working}
+          onCancel={cancelLattice}
+        />
+      </Show>
+      <Show when={bossRootActive()}>
+        <WorkflowChip
+          label={i18n._(PI.cancelBossLabel)}
+          ariaLabel={i18n._(PI.cancelBoss)}
+          tooltip={i18n._(PI.cancelBoss)}
+          icon={getSemanticIcon("prompt.boss")}
+          working={working}
+          onCancel={() => void setBoss(false)}
+        />
+      </Show>
+    </>
+  )
+  const predictionControl = () => (
+    <Show when={capabilities.has("digital-twin")}>
+      <Suspense>
+        <DigitalTwinComposer
+          controller={composerDocument}
+          focusEditor={() => editorRef?.focus()}
+          sessionID={params.id}
+          parentID={info()?.parentID}
+          messages={view().messagesFor(params.id ?? "")}
+          status={status()}
+          blocked={
+            isReadOnly() || hasAttachments() || attachmentsUploading() || view().inboxFor(params.id ?? "").length > 0
+          }
+          modelKey={JSON.stringify(info()?.modelSelection?.selected ?? info()?.modelOverride)}
+          bind={setPredictionApi}
+          showProgress={!layout.isDesktop()}
+        />
+      </Suspense>
+    </Show>
+  )
+  const mobileChips = () => (
+    <Show when={!layout.isDesktop()}>
+      <div class="mobile-composer-chips" role="group" aria-label={i18n._(PI.composerControls)}>
+        <Show when={!props.hideAgentSelector}>
+          <AgentSelector hasMessages={sessionHasMessages} />
+        </Show>
+        {permissionSelector()}
+        {workflowChips()}
+      </div>
+    </Show>
+  )
   const views: Record<PluginInputViewPart, () => import("solid-js").JSX.Element> = {
     leading: () => (
       <>
@@ -2227,23 +2354,26 @@ export function createPromptInputController(props: PromptInputProps) {
           />
         </Show>
         <ComposerSlotOutlet slot="composer.above" sessionId={params.id} class="flex min-w-0 flex-col gap-2" />
-        <SessionWorkContext
-          directories={props.projectDirectories}
-          directoryError={props.projectDirectoryError}
-          onRefresh={props.onProjectDirectoriesRefresh}
-          onSelect={props.onNewSessionWorkspaceSelectionChange}
-          uploading={attachmentsUploading()}
-          onWorkspaceTransition={props.onWorkspaceTransition}
-          running={working()}
-          environmentID={props.newSessionEnvironmentID}
-          environmentProfile={props.newSessionEnvironmentProfile}
-          onEnvironmentProfileChange={props.onNewSessionEnvironmentProfileChange}
-          workspaceSelection={props.newSessionWorkspaceSelection}
-          workspaceSelectionKey={props.newSessionWorkspaceSelectionKey}
-          onEnvironmentChange={props.onNewSessionEnvironmentChange}
-          startOptions={newSessionStartOptions()}
-          disabled={!!isReadOnly() || composerSubmitting() || !!props.sessionTransitionPending}
-        />
+        <div class="composer-chips-row">
+          <SessionWorkContext
+            directories={props.projectDirectories}
+            directoryError={props.projectDirectoryError}
+            onRefresh={props.onProjectDirectoriesRefresh}
+            onSelect={props.onNewSessionWorkspaceSelectionChange}
+            uploading={attachmentsUploading()}
+            onWorkspaceTransition={props.onWorkspaceTransition}
+            running={working()}
+            environmentID={props.newSessionEnvironmentID}
+            environmentProfile={props.newSessionEnvironmentProfile}
+            onEnvironmentProfileChange={props.onNewSessionEnvironmentProfileChange}
+            workspaceSelection={props.newSessionWorkspaceSelection}
+            workspaceSelectionKey={props.newSessionWorkspaceSelectionKey}
+            onEnvironmentChange={props.onNewSessionEnvironmentChange}
+            startOptions={newSessionStartOptions()}
+            disabled={!!isReadOnly() || composerSubmitting() || !!props.sessionTransitionPending}
+          />
+          {mobileChips()}
+        </div>
       </>
     ),
     context: () => (
@@ -2301,6 +2431,7 @@ export function createPromptInputController(props: PromptInputProps) {
             uploads={uploadedAttachments}
             notes={noteAttachments}
             sessions={sessionAttachments}
+            quotes={quoteAttachments}
             pending={pendingUploads.pending}
             pendingFile={pendingUploads.file}
             retryAttachment={retryAttachment}
@@ -2327,79 +2458,9 @@ export function createPromptInputController(props: PromptInputProps) {
               </Match>
               <Match when={store.mode === "normal"}>
                 <PromptAddMenu sections={addMenuSections()} />
-                <Show when={!props.hideAgentSelector}>
+                <Show when={!props.hideAgentSelector && layout.isDesktop()}>
                   <div class="min-w-0 shrink-0">
-                    <ToolbarSelectorPopover
-                      triggerAs={(triggerProps) => (
-                        <Tooltip
-                          value={i18n._(PI.selectAgent)}
-                          placement="top"
-                          open={String(triggerProps["aria-expanded"]) === "true" ? false : undefined}
-                        >
-                          <button
-                            {...triggerProps}
-                            type="button"
-                            aria-label={`${i18n._(PI.selectAgent)}: ${translateDescriptor(getAgentVisual(local.agent.current()).label, i18n)}`}
-                            class="prompt-input-toolbar-button flex items-center gap-1.5"
-                          >
-                            <span class="text-12-medium text-text-base whitespace-nowrap">
-                              {translateDescriptor(getAgentVisual(local.agent.current()).label, i18n)}
-                            </span>
-                          </button>
-                        </Tooltip>
-                      )}
-                      title={i18n._(PI.selectAgent)}
-                      contentClass="w-72 max-h-80"
-                      placement="top-start"
-                    >
-                      {(close) => (
-                        <List
-                          class="p-1 [&_[data-slot=list-item]]:relative [&_[data-slot=list-item]:focus-visible]:bg-surface-raised-base-hover [&_[data-slot=list-item-selected-icon]]:absolute [&_[data-slot=list-item-selected-icon]]:right-3"
-                          items={local.agent.list().filter((a) => !a.hidden)}
-                          key={(x) => x.name}
-                          current={local.agent.current()}
-                          filterKeys={["name"]}
-                          onSelect={(x) => {
-                            if (!x) return
-                            if (sessionHasMessages() && x.external) return
-                            local.agent.set(x.name)
-                            close()
-                          }}
-                        >
-                          {(agent) => {
-                            const visual = getAgentVisual(agent)
-                            return (
-                              <Tooltip
-                                placement="right"
-                                value={
-                                  sessionHasMessages() && agent.external ? i18n._(PI.externalAgentBlocked) : undefined
-                                }
-                              >
-                                <div
-                                  classList={{
-                                    "min-w-0 flex-1 pr-6 text-left": true,
-                                    "opacity-45": sessionHasMessages() && !!agent.external,
-                                  }}
-                                >
-                                  <div class="min-w-0">
-                                    <div class="text-13-medium text-text-base truncate">
-                                      {translateDescriptor(visual.label, i18n)}
-                                    </div>
-                                    <Show when={visual.description}>
-                                      {(description) => (
-                                        <div class="mt-0.5 text-12-regular text-text-weak leading-snug whitespace-normal">
-                                          {translateDescriptor(description(), i18n)}
-                                        </div>
-                                      )}
-                                    </Show>
-                                  </div>
-                                </div>
-                              </Tooltip>
-                            )
-                          }}
-                        </List>
-                      )}
-                    </ToolbarSelectorPopover>
+                    <AgentSelector hasMessages={sessionHasMessages} />
                   </div>
                 </Show>
                 <Show when={sessionMeta().canSelectModel}>
@@ -2456,41 +2517,9 @@ export function createPromptInputController(props: PromptInputProps) {
                     </Show>
                   </div>
                 </Show>
-                <PermissionModeSelector
-                  switching={() => store.switchingProfile}
-                  activeMode={activePermissionMode}
-                  selectedProfile={selectedControlProfile}
-                  updateProfile={updateControlProfile}
-                />
-                <Show when={planActive()}>
-                  <WorkflowChip
-                    label={i18n._(PI.exitPlanLabel)}
-                    ariaLabel={i18n._(PI.exitPlan)}
-                    tooltip={i18n._(PI.exitPlan)}
-                    icon={getSemanticIcon("prompt.plan")}
-                    working={working}
-                    onCancel={togglePlan}
-                  />
-                </Show>
-                <Show when={latticeActive()}>
-                  <WorkflowChip
-                    label={i18n._(PI.cancelLatticeLabel)}
-                    ariaLabel={i18n._(PI.cancelLattice)}
-                    tooltip={i18n._(PI.cancelLattice)}
-                    icon={getSemanticIcon("prompt.lattice")}
-                    working={working}
-                    onCancel={cancelLattice}
-                  />
-                </Show>
-                <Show when={bossRootActive()}>
-                  <WorkflowChip
-                    label={i18n._(PI.cancelBossLabel)}
-                    ariaLabel={i18n._(PI.cancelBoss)}
-                    tooltip={i18n._(PI.cancelBoss)}
-                    icon={getSemanticIcon("prompt.boss")}
-                    working={working}
-                    onCancel={() => void setBoss(false)}
-                  />
+                <Show when={layout.isDesktop()}>
+                  {permissionSelector()}
+                  {workflowChips()}
                 </Show>
                 <ComposerSlotOutlet slot="composer.add-menu" sessionId={params.id} class="contents" />
                 <ComposerSlotOutlet slot="composer.start-option" sessionId={params.id} class="contents" />
@@ -2511,6 +2540,13 @@ export function createPromptInputController(props: PromptInputProps) {
               }}
             />
             <ComposerSlotOutlet slot="composer.toolbar.right" sessionId={params.id} class="contents" />
+            <Show when={layout.isDesktop() && predictionApi()}>
+              {(api) => (
+                <Suspense>
+                  <DigitalTwinPredictionButton api={api()} />
+                </Suspense>
+              )}
+            </Show>
             <Show when={capabilities.has("media")}>
               <VoiceDictationButton
                 getContext={() => collectDictationContext(view().messagesFor(params.id ?? ""))}
@@ -2605,6 +2641,7 @@ export function createPromptInputController(props: PromptInputProps) {
     ),
     trailing: () => (
       <>
+        {predictionControl()}
         <ComposerSlotOutlet slot="composer.below" sessionId={params.id} class="flex min-w-0 flex-col gap-2" />
       </>
     ),
@@ -2652,6 +2689,7 @@ export function createPromptInputController(props: PromptInputProps) {
         if (prompt.dirty()) return
         if (store.mode === "shell") return i18n._(PI.placeholderShell)
         if (planActive()) return i18n._(PI.placeholderPlan)
+        if (!layout.isDesktop()) return i18n._(PI.placeholderTaskCompact)
         return i18n._({ id: "prompt.placeholder.task", message: "Describe a task, or type / for commands" })
       },
     },
@@ -2760,19 +2798,24 @@ export function createPromptInputController(props: PromptInputProps) {
     bindComposerPresentation(composerInput, {
       state: presentation,
       status: () => (
-        <Show when={loopDisplay()}>
-          {(value) => (
-            <LoopStatusEntry
-              value={value()}
-              pending={loopAction()?.owner === sessionKey()}
-              onOpen={openLoopStatus}
-              onEdit={openLightLoopDialog}
-              onNote={openLoopNote}
-              onRemove={() => void cancelDisplayedLoop()}
-              onRetry={loopStatus.retry}
-            />
-          )}
-        </Show>
+        <>
+          <Show when={!loopDisplay() && availableLocalLoop()}>
+            {(slot) => <BlueprintDraftEntry value={slot()} onRemove={() => setLocalArmedLoop(null)} />}
+          </Show>
+          <Show when={loopDisplay()}>
+            {(value) => (
+              <LoopStatusEntry
+                value={value()}
+                pending={loopAction()?.owner === sessionKey()}
+                onOpen={openLoopStatus}
+                onEdit={openLightLoopDialog}
+                onNote={openLoopNote}
+                onRemove={() => void cancelDisplayedLoop()}
+                onRetry={loopStatus.retry}
+              />
+            )}
+          </Show>
+        </>
       ),
       hasAttachments: () => hasAttachments() || attachmentsUploading(),
       preview() {

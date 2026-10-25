@@ -1,5 +1,5 @@
 import path from "node:path"
-import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { Observability } from "@ericsanchezok/synergy-harness/observability"
 import { Storage } from "@ericsanchezok/synergy-harness/storage/storage"
 import { ObservabilityLiveEvents } from "@ericsanchezok/synergy-harness/observability/live-events"
@@ -305,6 +305,63 @@ describe.serial("performance observability store", () => {
       expect(controlPlane?.measuredProcessCount).toBe(1)
     }))
 
+  test("resource summaries cover the full server window and keep children in the latest server frame", () =>
+    runtime.run(async () => {
+      const now = Date.now()
+      using clock = spyOn(Date, "now").mockReturnValue(now)
+      const start = now - 50_012
+      const db = ObservabilityStore.initializeForMigration()
+      db.transaction(() => {
+        db.query(
+          `WITH RECURSIVE frames(frame) AS (SELECT 0 UNION ALL SELECT frame + 1 FROM frames WHERE frame < 50002)
+          INSERT INTO obs_resource_samples(sample_id,time,iso,source,process_role,memory_rss_bytes,cpu_utilization_ratio,event_loop_lag_ms)
+          SELECT 'server-' || frame, ? + frame, '', 'process', 'server',
+            CASE WHEN frame = 50001 THEN 900 WHEN frame = 50002 THEN 300 ELSE 100 END,
+            2.5, CASE WHEN frame > 25000 THEN 100 ELSE 0 END FROM frames`,
+        ).run(start)
+        db.query(
+          `WITH RECURSIVE frames(frame) AS (SELECT 0 UNION ALL SELECT frame + 1 FROM frames WHERE frame < 50001)
+          INSERT INTO obs_resource_samples(sample_id,time,iso,source,process_role,process_id,memory_rss_bytes)
+          SELECT 'tool-' || frame, ? + frame, '', 'process', 'tool', 'previous-child', 5000 FROM frames`,
+        ).run(start - 50_002)
+        db.query(
+          `WITH RECURSIVE children(child) AS (SELECT 1 UNION ALL SELECT child + 1 FROM children WHERE child < 7)
+          INSERT INTO obs_resource_samples(sample_id,time,iso,source,process_role,process_id,memory_rss_bytes)
+          SELECT 'child-' || child, ?, '', 'process', 'tool', 'child-' || child,
+            CASE WHEN child = 7 THEN NULL ELSE child END FROM children`,
+        ).run(start + 50_002)
+        db.query(
+          `INSERT INTO obs_resource_samples(sample_id,time,iso,source,process_role,process_id,memory_rss_bytes)
+          VALUES ('old', ?, '', 'process', 'server', NULL, 10000),
+            ('future', ?, '', 'process', 'server', NULL, 20000),
+            ('unmatched-child', ?, '', 'process', 'tool', 'unmatched-child', 30000)`,
+        ).run(now - 120_000, now + 1, now - 5)
+      })()
+
+      const summary = await PerformanceDashboard.summary({ windowMs: 120_000, scopeID: "resource-window" })
+      expect(summary.resources).toMatchObject({
+        rssBytes: 300,
+        cpuUtilizationRatio: 2.5,
+        eventLoopLagP95Ms: 100,
+        childProcessCount: 7,
+        measuredChildProcessCount: 6,
+        childProcessRssBytes: 21,
+      })
+      expect(summary.resources.owners.find((owner) => owner.owner === "control_plane")).toMatchObject({
+        currentBytes: 300,
+        peakBytes: 900,
+        baselineBytes: 100,
+        retainedBytes: 200,
+      })
+      expect(summary.top.childProcesses.map((row) => row.processId)).toEqual([
+        "child-6",
+        "child-5",
+        "child-4",
+        "child-3",
+        "child-2",
+      ])
+    }))
+
   test("trace detail projects observability events without raw event data", () =>
     runtime.run(async () => {
       const traceId = "perf_trace_safe_projection"
@@ -350,22 +407,52 @@ describe.serial("performance observability store", () => {
       expect(traces.items[0].traceId).toBe("trace_distinct_tool")
     }))
 
+  test("summary shares an in-flight read across telemetry writes and refreshes after it settles", () =>
+    runtime.run(async () => {
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const readCounts = ObservabilityStore.queryMetricCounts.bind(ObservabilityStore)
+      const counts = spyOn(ObservabilityStore, "queryMetricCounts").mockImplementation(async (query) => {
+        entered.resolve()
+        await release.promise
+        return readCounts(query)
+      })
+      try {
+        const first = PerformanceDashboard.summary()
+        await entered.promise
+        ObservabilityMetrics.record({ name: "http.request.duration", value: 20, unit: "ms", module: "server" })
+        ObservabilityStore.flush()
+        const second = PerformanceDashboard.summary()
+        expect(second).toBe(first)
+        expect(counts).toHaveBeenCalledTimes(1)
+        release.resolve()
+        await first
+        const refreshed = PerformanceDashboard.summary()
+        expect(refreshed).not.toBe(first)
+        expect((await refreshed).backend.requestCount).toBe(1)
+        expect(counts).toHaveBeenCalledTimes(2)
+      } finally {
+        release.resolve()
+        counts.mockRestore()
+      }
+    }))
+
   test("timeline honors the current configured bucket limit", () =>
-    runtime.run(() => {
+    runtime.run(async () => {
       ObservabilityConfig.refresh({ observability: { performance: { maxTimelineBuckets: 50 } } })
 
-      expect(() =>
+      await expect(
         PerformanceTimeline.get({
           metric: "http.request.duration",
           windowMs: 100_000,
           bucketMs: 1_000,
         }),
-      ).toThrow("configured bucket limit")
+      ).rejects.toThrow("configured bucket limit")
     }))
 
   test("timeline auto-bucketing stays within the configured inclusive point limit", () =>
-    runtime.run(() => {
-      const timeline = PerformanceTimeline.get({
+    runtime.run(async () => {
+      const timeline = await PerformanceTimeline.get({
         metric: "http.request.duration",
         windowMs: 15 * 60 * 1000,
       })
@@ -374,7 +461,7 @@ describe.serial("performance observability store", () => {
     }))
 
   test("timeline accepts the storage retention and queue metrics instead of rejecting the query", () =>
-    runtime.run(() => {
+    runtime.run(async () => {
       // `normalizeMetrics` rejects the whole query when any requested name is not
       // in the catalog, so a storage series missing from the catalog would make
       // the timeline endpoint return 400 rather than an empty series. These six
@@ -387,13 +474,44 @@ describe.serial("performance observability store", () => {
         "storage.retention.deleted_records",
         "storage.retention.budget_ratio",
       ]
-      const timeline = PerformanceTimeline.get({ metric: storageMetrics, windowMs: 60_000 })
+      const timeline = await PerformanceTimeline.get({ metric: storageMetrics, windowMs: 60_000 })
       expect(timeline.series.map((entry) => entry.name)).toEqual(storageMetrics)
 
       // The gate is only meaningful if an unknown name still fails the query.
-      expect(() => PerformanceTimeline.get({ metric: ["storage.queue.depth", "storage.not.a.metric"] })).toThrow(
-        "Timeline metric is not allowed",
-      )
+      await expect(
+        PerformanceTimeline.get({ metric: ["storage.queue.depth", "storage.not.a.metric"] }),
+      ).rejects.toThrow("Timeline metric is not allowed")
+    }))
+
+  test("timeline exposes first-content clocks without replacing the legacy first-delta series", () =>
+    runtime.run(async () => {
+      const values = [
+        ["llm.stream.first_token", 5, "ms"],
+        ["llm.stream.first_content", 20, "ms"],
+        ["llm.stream.first_visible_text", 30, "ms"],
+        ["llm.stream.first_content.unavailable", 1, "count"],
+        ["llm.stream.first_visible_text.unavailable", 1, "count"],
+      ] as const
+      for (const [name, value, unit] of values) {
+        ObservabilityMetrics.record({ name, value, unit, module: "llm", sessionID: "session_content_clocks" })
+      }
+      ObservabilityStore.flush()
+      const timeline = await PerformanceTimeline.get({
+        metric: values.map(([name]) => name),
+        from: new Date(Date.now() - 60_000).toISOString(),
+        to: new Date(Date.now() + 1000).toISOString(),
+        bucketMs: 2000,
+        sessionID: "session_content_clocks",
+      })
+      expect(timeline.series).toHaveLength(values.length)
+      for (const [index, [name, value, unit]] of values.entries()) {
+        const series = timeline.series[index]
+        expect(series).toMatchObject({ name, unit, sampleCount: 1, stat: unit === "count" ? "sum" : "p95" })
+        expect(series.points.filter((point) => point.value !== null).map((point) => point.value)).toEqual([value])
+      }
+      expect(timeline.series[0].label).toContain("stream-open")
+      expect(timeline.series[1].label).toContain("dispatch")
+      expect(timeline.series[2].label).toContain("dispatch")
     }))
 
   test("coalesces repeated issue events while preserving occurrence counts", () =>
@@ -590,7 +708,7 @@ test(
         `INSERT INTO obs_metrics(metric_id,time,name,value,unit,source,module,scope_id)
     VALUES ('early', ?, 'http.request.duration', 100, 'ms', 'backend', 'server', ?)`,
       ).run(now - 2000, scopeID)
-      const timeline = PerformanceTimeline.get({
+      const timeline = await PerformanceTimeline.get({
         from: new Date(now - 2500).toISOString(),
         to: new Date(now).toISOString(),
         bucketMs: 1000,

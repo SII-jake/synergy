@@ -202,6 +202,9 @@ import type {
   CortexListResponses,
   CortexOutputErrors,
   CortexOutputResponses,
+  DigitalTwinInput,
+  DigitalTwinPredictNextInputErrors,
+  DigitalTwinPredictNextInputResponses,
   EnvironmentActivityErrors,
   EnvironmentActivityResponses,
   EnvironmentCancelExecutionErrors,
@@ -241,6 +244,8 @@ import type {
   GlobalCapabilitiesResponses,
   GlobalDisposeErrors,
   GlobalDisposeResponses,
+  GlobalFeaturesErrors,
+  GlobalFeaturesResponses,
   GlobalFilesystemBrowseErrors,
   GlobalFilesystemBrowseResponses,
   GlobalFilesystemDirectoriesErrors,
@@ -340,6 +345,7 @@ import type {
   HolosVerifyResponses,
   HostConnectionPeersErrors,
   HostConnectionPeersResponses,
+  InputAssistance,
   LatticeRunApproveErrors,
   LatticeRunApproveResponses,
   LatticeRunCancelErrors,
@@ -552,11 +558,17 @@ import type {
   ProviderAuthResponses,
   ProviderCatalogPageErrors,
   ProviderCatalogPageResponses,
+  ProviderConnectionCreateCustomErrors,
+  ProviderConnectionCreateCustomResponses,
   ProviderConnectionCreateErrors,
   ProviderConnectionCreateInput,
   ProviderConnectionCreateResponses,
+  ProviderConnectionCustomInput,
   ProviderConnectionRemoveErrors,
   ProviderConnectionRemoveResponses,
+  ProviderConnectionTestErrors,
+  ProviderConnectionTestInput,
+  ProviderConnectionTestResponses,
   ProviderConnectionUpdateErrors,
   ProviderConnectionUpdateInput,
   ProviderConnectionUpdateResponses,
@@ -725,6 +737,8 @@ import type {
   SessionExecutionContextSnapshotResponses,
   SessionExecutionNodeErrors,
   SessionExecutionNodeResponses,
+  SessionExecutionProjectionErrors,
+  SessionExecutionProjectionResponses,
   SessionExecutionSummaryErrors,
   SessionExecutionSummaryResponses,
   SessionExecutionTrajectoryErrors,
@@ -734,10 +748,16 @@ import type {
   SessionExportEstimateErrors,
   SessionExportEstimateResponses,
   SessionExportMode,
+  SessionFilesComparisonErrors,
+  SessionFilesComparisonResponses,
+  SessionFilesCurrentErrors,
+  SessionFilesCurrentResponses,
   SessionFilesDiffErrors,
   SessionFilesDiffResponses,
   SessionFilesPreviewErrors,
   SessionFilesPreviewResponses,
+  SessionFilesReleaseErrors,
+  SessionFilesReleaseResponses,
   SessionFilesRestoreErrors,
   SessionFilesRestoreResponses,
   SessionFilesVersionsErrors,
@@ -789,10 +809,10 @@ import type {
   SessionPartPageResponses,
   SessionPartPagesErrors,
   SessionPartPagesResponses,
-  SessionPromptAsyncErrors,
-  SessionPromptAsyncResponses,
   SessionPromptErrors,
   SessionPromptResponses,
+  SessionRetryRequestErrors,
+  SessionRetryRequestResponses,
   SessionRollbackAckErrors,
   SessionRollbackAckInput,
   SessionRollbackAckResponses,
@@ -1908,6 +1928,110 @@ export class Files extends HeyApiClient {
   }
 
   /**
+   * Read the current turn file summary
+   */
+  public current<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionFilesCurrentResponses, SessionFilesCurrentErrors, ThrowOnError>({
+      url: "/session/{sessionID}/files/current",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Acquire an immutable turn comparison
+   */
+  public comparison<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+      messageID: string
+      revision?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { in: "query", key: "messageID" },
+            { in: "query", key: "revision" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionFilesComparisonResponses,
+      SessionFilesComparisonErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/files/comparison",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Release a turn comparison reader
+   */
+  public release<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      revision: string
+      directory?: string
+      scopeID?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "revision" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      SessionFilesReleaseResponses,
+      SessionFilesReleaseErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/files/comparison/{revision}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
    * Read a historical file diff
    *
    * Read captured file versions for a turn or session without reading the current workspace.
@@ -1921,6 +2045,7 @@ export class Files extends HeyApiClient {
       workspaceID: string
       generation: number
       file: string
+      revision?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1936,6 +2061,7 @@ export class Files extends HeyApiClient {
             { in: "query", key: "workspaceID" },
             { in: "query", key: "generation" },
             { in: "query", key: "file" },
+            { in: "query", key: "revision" },
           ],
         },
       ],
@@ -1959,6 +2085,7 @@ export class Files extends HeyApiClient {
       workspaceID: string
       generation: number
       file: string
+      revision?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1974,6 +2101,7 @@ export class Files extends HeyApiClient {
             { in: "query", key: "workspaceID" },
             { in: "query", key: "generation" },
             { in: "query", key: "file" },
+            { in: "query", key: "revision" },
           ],
         },
       ],
@@ -2857,6 +2985,42 @@ export class Session extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<SessionAgendaResponses, SessionAgendaErrors, ThrowOnError>({
       url: "/session/{sessionID}/agenda",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read a captured execution projection
+   */
+  public executionProjection<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+      token: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { in: "query", key: "token" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      SessionExecutionProjectionResponses,
+      SessionExecutionProjectionErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/execution/projection",
       ...options,
       ...params,
     })
@@ -4150,13 +4314,14 @@ export class Session extends HeyApiClient {
   }
 
   /**
-   * Continue a paused session
+   * Retry a model request
    *
-   * Resume a session that stopped mid-work, from the breakpoint the interruption left behind. Clears the pause latch, reopens the interrupted turn's rollout run so the resumed turn can append to it, and forces a drive so a non-terminal assistant is resumed rather than treated as nothing to do. Legal on a session that is not paused.
+   * Wake a waiting request or resume the latest retryable failure through the existing task Inbox. Server cooldowns and a shared recovery probe remain authoritative. Stale or duplicate requests report handled false.
    */
-  public continue<ThrowOnError extends boolean = false>(
+  public retryRequest<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
+      messageID: string
       directory?: string
       scopeID?: string
     },
@@ -4168,8 +4333,47 @@ export class Session extends HeyApiClient {
         {
           args: [
             { in: "path", key: "sessionID" },
+            { in: "path", key: "messageID" },
             { in: "query", key: "directory" },
             { in: "query", key: "scopeID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionRetryRequestResponses, SessionRetryRequestErrors, ThrowOnError>(
+      {
+        url: "/session/{sessionID}/message/{messageID}/retry",
+        ...options,
+        ...params,
+      },
+    )
+  }
+
+  /**
+   * Continue a paused session
+   *
+   * Persist one recovery request for the current task, preserving prior failures. Returns after admission without waiting for model execution. Request identity and the observed pause protect duplicate and stale actions.
+   */
+  public continue<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      scopeID?: string
+      requestID?: string
+      pausedSince?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { in: "body", key: "requestID" },
+            { in: "body", key: "pausedSince" },
           ],
         },
       ],
@@ -4178,6 +4382,11 @@ export class Session extends HeyApiClient {
       url: "/session/{sessionID}/continue",
       ...options,
       ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
     })
   }
 
@@ -4398,7 +4607,8 @@ export class Session extends HeyApiClient {
       agent?: string
       noReply?: boolean
       metadata?: {
-        [key: string]: unknown
+        assistance?: InputAssistance
+        [key: string]: unknown | InputAssistance | undefined
       }
       summary?: {
         title?: string
@@ -4651,7 +4861,8 @@ export class Session extends HeyApiClient {
       agent?: string
       noReply?: boolean
       metadata?: {
-        [key: string]: unknown
+        assistance?: InputAssistance
+        [key: string]: unknown | InputAssistance | undefined
       }
       summary?: {
         title?: string
@@ -5121,76 +5332,6 @@ export class Session extends HeyApiClient {
       url: "/session/{sessionID}/message/{messageID}",
       ...options,
       ...params,
-    })
-  }
-
-  /**
-   * Send async message
-   *
-   * Create and send a new message to a session asynchronously, starting the session if needed and returning immediately.
-   */
-  public promptAsync<ThrowOnError extends boolean = false>(
-    parameters: {
-      sessionID: string
-      directory?: string
-      scopeID?: string
-      experiment?: ExperimentFile
-      messageID?: string
-      model?: {
-        providerID: string
-        modelID: string
-      }
-      agent?: string
-      noReply?: boolean
-      metadata?: {
-        [key: string]: unknown
-      }
-      summary?: {
-        title?: string
-      }
-      tools?: {
-        [key: string]: boolean
-      }
-      system?: string
-      variant?: string
-      thinking?: SessionThinkingSelection
-      parts?: Array<TextPartInput | AttachmentPartInput>
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const params = buildClientParams(
-      [parameters],
-      [
-        {
-          args: [
-            { in: "path", key: "sessionID" },
-            { in: "query", key: "directory" },
-            { in: "query", key: "scopeID" },
-            { in: "body", key: "experiment" },
-            { in: "body", key: "messageID" },
-            { in: "body", key: "model" },
-            { in: "body", key: "agent" },
-            { in: "body", key: "noReply" },
-            { in: "body", key: "metadata" },
-            { in: "body", key: "summary" },
-            { in: "body", key: "tools" },
-            { in: "body", key: "system" },
-            { in: "body", key: "variant" },
-            { in: "body", key: "thinking" },
-            { in: "body", key: "parts" },
-          ],
-        },
-      ],
-    )
-    return (options?.client ?? this.client).post<SessionPromptAsyncResponses, SessionPromptAsyncErrors, ThrowOnError>({
-      url: "/session/{sessionID}/prompt_async",
-      ...options,
-      ...params,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-        ...params.headers,
-      },
     })
   }
 
@@ -5798,6 +5939,18 @@ export class Nav extends HeyApiClient {
 
 export class Global extends HeyApiClient {
   /**
+   * Get feature catalog
+   *
+   * List feature declarations, saved opt-ins, active state and restart requirements for this instance.
+   */
+  public features<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<GlobalFeaturesResponses, GlobalFeaturesErrors, ThrowOnError>({
+      url: "/global/features",
+      ...options,
+    })
+  }
+
+  /**
    * Get runtime capabilities
    *
    * List active services with HTTP adapters and selected components. Installed changes apply after restart.
@@ -6236,16 +6389,7 @@ export class Traces extends HeyApiClient {
       limit?: number
       cursor?: string
       kind?:
-        | "request"
-        | "session"
-        | "tool"
-        | "provider"
-        | "runtime"
-        | "storage"
-        | "frontend"
-        | "mcp"
-        | "plugin"
-        | "channel"
+        "request" | "session" | "tool" | "provider" | "runtime" | "storage" | "frontend" | "mcp" | "plugin" | "channel"
       status?: PerfSpanStatus
       minDurationMs?: number
       scopeID?: string
@@ -8793,6 +8937,7 @@ export class Domain extends HeyApiClient {
   public get<ThrowOnError extends boolean = false>(
     parameters: {
       domain:
+        | "features"
         | "general"
         | "models"
         | "providers"
@@ -8809,6 +8954,7 @@ export class Domain extends HeyApiClient {
         | "channels"
         | "holos"
         | "github"
+        | "digital-twin"
         | "email"
         | "plugins"
         | "mcp"
@@ -8845,6 +8991,7 @@ export class Domain extends HeyApiClient {
   public update<ThrowOnError extends boolean = false>(
     parameters: {
       domain:
+        | "features"
         | "general"
         | "models"
         | "providers"
@@ -8861,6 +9008,7 @@ export class Domain extends HeyApiClient {
         | "channels"
         | "holos"
         | "github"
+        | "digital-twin"
         | "email"
         | "plugins"
         | "mcp"
@@ -8904,6 +9052,7 @@ export class Domain extends HeyApiClient {
   public open<ThrowOnError extends boolean = false>(
     parameters: {
       domain:
+        | "features"
         | "general"
         | "models"
         | "providers"
@@ -8920,6 +9069,7 @@ export class Domain extends HeyApiClient {
         | "channels"
         | "holos"
         | "github"
+        | "digital-twin"
         | "email"
         | "plugins"
         | "mcp"
@@ -9164,6 +9314,7 @@ export class Config extends HeyApiClient {
       scopeID?: string
       scope?: ConfigImportScope
       only?:
+        | "features"
         | "general"
         | "models"
         | "providers"
@@ -9180,11 +9331,13 @@ export class Config extends HeyApiClient {
         | "channels"
         | "holos"
         | "github"
+        | "digital-twin"
         | "email"
         | "plugins"
         | "mcp"
         | "voice"
         | Array<
+            | "features"
             | "general"
             | "models"
             | "providers"
@@ -9201,6 +9354,7 @@ export class Config extends HeyApiClient {
             | "channels"
             | "holos"
             | "github"
+            | "digital-twin"
             | "email"
             | "plugins"
             | "mcp"
@@ -10918,13 +11072,15 @@ export class Cortex extends HeyApiClient {
   /**
    * Get Cortex task
    *
-   * Get a specific background task by ID
+   * Get a background task, optionally qualified by its expected parent or child Session. Ambiguous durable task IDs return 404.
    */
   public get<ThrowOnError extends boolean = false>(
     parameters: {
       taskID: string
       directory?: string
       scopeID?: string
+      parentSessionID?: string
+      sessionID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -10936,6 +11092,8 @@ export class Cortex extends HeyApiClient {
             { in: "path", key: "taskID" },
             { in: "query", key: "directory" },
             { in: "query", key: "scopeID" },
+            { in: "query", key: "parentSessionID" },
+            { in: "query", key: "sessionID" },
           ],
         },
       ],
@@ -10950,13 +11108,15 @@ export class Cortex extends HeyApiClient {
   /**
    * Get task output
    *
-   * Get the output of a completed background task
+   * Get task output, optionally qualified by its expected parent or child Session. Ambiguous durable task IDs return 404.
    */
   public output<ThrowOnError extends boolean = false>(
     parameters: {
       taskID: string
       directory?: string
       scopeID?: string
+      parentSessionID?: string
+      sessionID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -10968,6 +11128,8 @@ export class Cortex extends HeyApiClient {
             { in: "path", key: "taskID" },
             { in: "query", key: "directory" },
             { in: "query", key: "scopeID" },
+            { in: "query", key: "parentSessionID" },
+            { in: "query", key: "sessionID" },
           ],
         },
       ],
@@ -11046,6 +11208,47 @@ export class Command extends HeyApiClient {
 
 export class Connection extends HeyApiClient {
   /**
+   * Test a saved provider connection with one short model request
+   */
+  public test<ThrowOnError extends boolean = false>(
+    parameters: {
+      providerID: string
+      directory?: string
+      scopeID?: string
+      providerConnectionTestInput?: ProviderConnectionTestInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "providerID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "providerConnectionTestInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProviderConnectionTestResponses,
+      ProviderConnectionTestErrors,
+      ThrowOnError
+    >({
+      url: "/provider/connections/{providerID}/test",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
    * Create provider account connection
    *
    * Create a named account connection that reuses a canonical provider profile and model catalog. Credentials are connected separately.
@@ -11076,6 +11279,47 @@ export class Connection extends HeyApiClient {
       ThrowOnError
     >({
       url: "/provider/connections",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Create custom model provider connection
+   *
+   * Create an endpoint-backed provider connection with a manually declared model list. Credentials are connected separately.
+   */
+  public createCustom<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scopeID?: string
+      providerConnectionCustomInput?: ProviderConnectionCustomInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "providerConnectionCustomInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProviderConnectionCreateCustomResponses,
+      ProviderConnectionCreateCustomErrors,
+      ThrowOnError
+    >({
+      url: "/provider/connections/custom",
       ...options,
       ...params,
       headers: {
@@ -11677,14 +11921,14 @@ export class Provider extends HeyApiClient {
    * Read a versioned bounded model directory page
    */
   public catalogPage<ThrowOnError extends boolean = false>(
-    parameters: {
+    parameters?: {
       directory?: string
       scopeID?: string
       cursor?: string
       limit?: number
       query?: string
       providerID?: string
-      connectedOnly: boolean
+      connectedOnly?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -14472,6 +14716,47 @@ export class Lattice extends HeyApiClient {
   run = new Run({ client: this.client })
 }
 
+export class DigitalTwin extends HeyApiClient {
+  /**
+   * Predict the next user input
+   */
+  public predictNextInput<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      scopeID?: string
+      digitalTwinInput?: DigitalTwinInput
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "scopeID" },
+            { key: "digitalTwinInput", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      DigitalTwinPredictNextInputResponses,
+      DigitalTwinPredictNextInputErrors,
+      ThrowOnError
+    >({
+      url: "/digital-twin/predict-next-input",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Asset extends HeyApiClient {
   /**
    * Upload asset
@@ -17217,6 +17502,8 @@ export class SynergyClient extends HeyApiClient {
   boss = new Boss({ client: this.client })
 
   lattice = new Lattice({ client: this.client })
+
+  digitalTwin = new DigitalTwin({ client: this.client })
 
   asset = new Asset({ client: this.client })
 

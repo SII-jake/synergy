@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { ProviderListResponse } from "@ericsanchezok/synergy-sdk"
 import {
   isSelectableModel,
-  listQuickSwitcherEntries,
+  listModelSelectionEntries,
   listSelectableConnectedModels,
   recommendQuickSwitcherModels,
   resolveQuickSwitcherModels,
@@ -143,7 +143,7 @@ describe("provider model catalog selection", () => {
     ])
   })
 
-  test("recent-only models stay out of provider quick-switch groups", () => {
+  test("common models merge recent order with additional shortcuts without duplicating the catalog", () => {
     const connected = provider({
       luna: { ...baseModel, id: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
       sol: { ...baseModel, id: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
@@ -152,14 +152,51 @@ describe("provider model catalog selection", () => {
     })
     const models = listSelectableConnectedModels([connected], ["provider"])
     const configured = models.filter((model) => model.id.startsWith("gpt-5.6"))
-    const recent = models.filter((model) => model.id === "gpt-5.5")
-    const entries = listQuickSwitcherEntries(configured, recent)
+    const recent = [
+      models.find((model) => model.id === "gpt-5.6-terra")!,
+      models.find((model) => model.id === "gpt-5.5")!,
+    ]
+    const { common, catalog } = listModelSelectionEntries(models, configured, recent)
 
-    expect(entries.filter((entry) => entry.group === "Recent").map((entry) => entry.id)).toEqual(["gpt-5.5"])
-    expect(entries.filter((entry) => entry.group === "Provider").map((entry) => entry.id)).toEqual([
+    expect(common.map((entry) => entry.id)).toEqual(["gpt-5.6-terra", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-sol"])
+    expect(catalog.map((entry) => entry.id)).toEqual(["gpt-5.5", "gpt-5.6-luna", "gpt-5.6-sol", "gpt-5.6-terra"])
+    expect(listModelSelectionEntries(models, configured, []).common.map((entry) => entry.id)).toEqual([
       "gpt-5.6-luna",
       "gpt-5.6-sol",
       "gpt-5.6-terra",
     ])
+    expect(listModelSelectionEntries(models, [], [])).toEqual({ common: [], catalog })
+  })
+
+  test("same-name models and identical model IDs remain distinct across providers", () => {
+    const models = [
+      { id: "shared", name: "Shared", provider: { id: "first", name: "First" } },
+      { id: "shared", name: "Shared", provider: { id: "second", name: "Second" } },
+    ]
+    const { common, catalog } = listModelSelectionEntries(models, models, [models[1], models[0], models[1]])
+    expect(common).toEqual([models[1], models[0]])
+    expect(catalog).toEqual(models)
+    expect(listModelSelectionEntries(models, models, models, "second")).toEqual({
+      common: [models[1]],
+      catalog: [models[1]],
+    })
+  })
+
+  test("selection uses available catalog data and never resurrects stale shortcuts", () => {
+    const model = { id: "shared", name: "Current name", provider: { id: "first", name: "Current account" } }
+    const stale = { ...model, name: "Old name", provider: { ...model.provider, name: "Old account" } }
+    const missing = { ...model, id: "removed" }
+    expect(listModelSelectionEntries([model], [missing, stale], [stale, missing])).toEqual({
+      common: [model],
+      catalog: [model],
+    })
+  })
+
+  test("provider and model IDs form an unambiguous pair even when either contains a colon", () => {
+    const models = [
+      { id: "b:c", name: "Shared", provider: { id: "a", name: "First" } },
+      { id: "c", name: "Shared", provider: { id: "a:b", name: "Second" } },
+    ]
+    expect(listModelSelectionEntries(models, models, models)).toEqual({ common: models, catalog: models })
   })
 })

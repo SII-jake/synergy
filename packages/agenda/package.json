@@ -49,10 +49,11 @@
     "./http": "./src/http.ts",
     "./session-schema": "./src/session-schema.ts",
     "./tool-group-agenda": "./src/tool-group-agenda.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/agenda",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -71,7 +72,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -87,6 +87,20 @@
     "export": "agenda",
     "requires": {
       "local-runtime": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "agenda",
+          "owner": "agenda",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Agenda",
+          "description": "Provide agenda capabilities.",
+          "component": "agenda"
+        }
+      ]
     }
   },
   "peerDependencies": {

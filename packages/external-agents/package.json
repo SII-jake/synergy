@@ -9,10 +9,11 @@
     "./agent-source": "./src/agent-source.ts",
     "./config-schema": "./src/config-schema.ts",
     ".": "./src/index.ts",
-    "./component": "./src/component.ts"
+    "./component": "./src/component.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/external-agents",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -28,7 +29,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "catalog:",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -44,6 +44,20 @@
     "export": "externalAgents",
     "requires": {
       "local-runtime": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "external-agents",
+          "owner": "external-agents",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "External Agents",
+          "description": "Provide external agents capabilities.",
+          "component": "external-agents"
+        }
+      ]
     }
   }
 }

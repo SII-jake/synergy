@@ -53,6 +53,18 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
 
     let disposed = false
     let ws: WebSocket | undefined
+    const clientMessageListeners = new Set<(payload: unknown, reply: (payload: unknown) => boolean) => void>()
+    const [connectionGeneration, setConnectionGeneration] = createSignal(0)
+    const sendClientMessage = (socket: WebSocket | undefined, payload: unknown) => {
+      if (disposed || !socket || socket !== ws || socket.readyState !== WebSocket.OPEN) return false
+      try {
+        socket.send(JSON.stringify({ payload }))
+        return true
+      } catch {
+        socket.close()
+        return false
+      }
+    }
     let mode: "projection" | "projection-v2" = "projection"
     let interestsFrame: number | undefined
     const [contentRevision, setContentRevision] = createSignal(0)
@@ -68,7 +80,16 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
               JSON.stringify({
                 payload: {
                   type: mode === "projection-v2" ? "client.view.interests" : "client.content.interests",
-                  properties: contentSubscriptions.current(),
+                  properties: {
+                    ...contentSubscriptions.current(),
+                    details: contentSubscriptions
+                      .current()
+                      .details.map((detail) =>
+                        capabilities.current()?.transports?.viewDemand === 1
+                          ? detail
+                          : { ...detail, demands: undefined },
+                      ),
+                  },
                 },
               }),
             )
@@ -81,6 +102,25 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
         contentSubscriptions.acceptsView(scopeID, frame.sessionID, frame.kind, frame.generation),
       read: async (scopeID, frame, signal) => {
         if (frame.kind !== "execution" || !frame.snapshot) throw new Error("Unsupported view checkpoint")
+        if (
+          capabilities.current()?.transports?.viewDemand === 1 &&
+          contentSubscriptions
+            .current()
+            .details.some(
+              (detail) =>
+                detail.kind === frame.kind &&
+                detail.scopeID === scopeID &&
+                detail.sessionID === frame.sessionID &&
+                detail.generation === frame.generation &&
+                detail.demands,
+            )
+        ) {
+          const response = await sdk.session.executionProjection(
+            { scopeID, sessionID: frame.sessionID, token: frame.snapshot },
+            { signal, throwOnError: true },
+          )
+          return response.data!
+        }
         const response = await sdk.session.executionSummary(
           { scopeID, sessionID: frame.sessionID, projection: frame.snapshot },
           { signal, throwOnError: true },
@@ -104,12 +144,37 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
           frame.kind !== "execution" ||
           !value ||
           typeof value !== "object" ||
-          !("summary" in value) ||
           !("sessionID" in value) ||
           value.sessionID !== frame.sessionID
         )
           throw new Error("Invalid execution projection")
-        eventQueue.push(scopeID, { type: "execution.updated", properties: value })
+        if ("state" in value) {
+          if (!["root", "preparing", "ready", "failed"].includes(String(value.state)))
+            throw new Error("Invalid execution projection state")
+          eventQueue.push(scopeID, { type: "execution.projection", properties: value })
+          if (value.state === "ready") {
+            if (
+              !("summary" in value) ||
+              !value.summary ||
+              typeof value.summary !== "object" ||
+              !("revision" in value.summary)
+            )
+              throw new Error("Incomplete execution summary")
+            eventQueue.push(scopeID, {
+              type: "execution.updated",
+              properties: {
+                ...value,
+                revision: value.summary.revision,
+                previousRevision:
+                  "detailPreviousRevision" in value ? value.detailPreviousRevision : value.summary.revision,
+                contextUpserts: [],
+              },
+            })
+          }
+        } else {
+          if (!("summary" in value) || !value.summary) throw new Error("Incomplete execution summary")
+          eventQueue.push(scopeID, { type: "execution.updated", properties: value })
+        }
         if (frame.snapshot) eventQueue.push(scopeID, { type: "server.view.patch", properties: frame })
       },
       recover: (scopeID, frame) => contentSubscriptions.renewView(scopeID, frame.sessionID, frame.kind),
@@ -222,14 +287,17 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       ws = socket
 
       socket.onopen = () => {
+        if (disposed || ws !== socket) return
         contentSubscriptions.reconnect()
         reconnectDelay = 1000
         missedPongs = 0
+        setConnectionGeneration((generation) => generation + 1)
         markConnected()
         startPing()
       }
 
       socket.onmessage = (msg) => {
+        if (disposed || ws !== socket) return
         let parsed: { scopeID?: string | null; payload?: Event }
         try {
           parsed = JSON.parse(msg.data)
@@ -240,6 +308,11 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
         if (!payload) return
 
         const type = payload.type as string
+        if (typeof type === "string" && type.startsWith("server.workbench.")) {
+          for (const listener of clientMessageListeners)
+            listener(payload, (response) => sendClientMessage(socket, response))
+          return
+        }
         if (type === "server.pong") {
           if (pongTimer) clearTimeout(pongTimer)
           pongTimer = undefined
@@ -285,6 +358,7 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       }
 
       socket.onclose = () => {
+        if (ws !== socket) return
         clearPingTimers()
         markDisconnected()
         if (disposed) return
@@ -305,6 +379,8 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
 
     onCleanup(() => {
       disposed = true
+      setConnected(false)
+      clientMessageListeners.clear()
       capabilities.dispose()
       clearPingTimers()
       if (reconnectTimer) clearTimeout(reconnectTimer)
@@ -323,10 +399,22 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       capabilities,
       event: emitter,
       connected,
+      connectionGeneration,
+      clientMessages: {
+        send: (payload: unknown) => sendClientMessage(ws, payload),
+        subscribe(listener: (payload: unknown, reply: (payload: unknown) => boolean) => void) {
+          clientMessageListeners.add(listener)
+          return () => clientMessageListeners.delete(listener)
+        },
+      },
       disconnectedAt,
       drafts,
       content: {
         ...contentSubscriptions,
+        current() {
+          contentRevision()
+          return contentSubscriptions.current()
+        },
         pending(scopeID: string, sessionID: string) {
           contentRevision()
           return contentSubscriptions.pending(scopeID, sessionID)

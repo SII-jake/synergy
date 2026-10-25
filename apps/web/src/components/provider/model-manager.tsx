@@ -1,11 +1,13 @@
 import { useLingui } from "@lingui/solid"
-import { createMemo, onMount, Show, type Component } from "solid-js"
+import { createMemo, createSignal, onMount, Show, type Component } from "solid-js"
 import { List } from "@ericsanchezok/synergy-ui/list"
 import { Switch } from "@ericsanchezok/synergy-ui/switch"
 import { Tag } from "@ericsanchezok/synergy-ui/tag"
 import {
-  listQuickSwitcherEntries,
+  listModelSelectionEntries,
   listSelectableConnectedModels,
+  modelRefKey,
+  modelSelectionKey,
   recommendQuickSwitcherModels,
   resolveQuickSwitcherModels,
   type QuickSwitcherPreference,
@@ -18,27 +20,25 @@ import "./model-manager.css"
 
 const freeTag = { id: "model.manager.tag.free", message: "Free" }
 const latestTag = { id: "model.manager.tag.latest", message: "Latest" }
-const quickLabel = { id: "model.manager.quick", message: "Quick switch" }
+const commonLabel = { id: "model.manager.common", message: "Common models" }
 const searchModelsPlaceholder = { id: "model.manager.search.placeholder", message: "Search models" }
-const noQuickSwitchLabel = { id: "model.manager.empty.quickSwitch", message: "No quick-switch models" }
 const noConnectedLabel = { id: "model.manager.empty.connected", message: "No connected model results" }
-export function sortModelGroups(profiles: ProviderRecommendationMap) {
-  return (a: { category: string; items: LocalModel[] }, b: { category: string; items: LocalModel[] }) => {
-    if (a.category === "Recent" && b.category !== "Recent") return -1
-    if (b.category === "Recent" && a.category !== "Recent") return 1
 
-    const aProvider = a.items[0]?.provider
-    const bProvider = b.items[0]?.provider
-    if (!aProvider || !bProvider) return a.category.localeCompare(b.category)
+export function sortModelGroups(profiles: ProviderRecommendationMap) {
+  type Group = { category: string; items: LocalModel[] }
+  return (left: Group, right: Group) => {
+    const leftProvider = left.items[0]?.provider
+    const rightProvider = right.items[0]?.provider
+    if (!leftProvider || !rightProvider) return left.category.localeCompare(right.category)
     return compareProviderIDs(
       profiles,
-      { id: aProvider.id, name: aProvider.name },
-      { id: bProvider.id, name: bProvider.name },
+      { id: leftProvider.id, name: leftProvider.name },
+      { id: rightProvider.id, name: rightProvider.name },
     )
   }
 }
 
-export function ModelManagerRow(props: { model: LocalModel; compact?: boolean }) {
+export function ModelManagerRow(props: { model: LocalModel; compact?: boolean; providerLabel?: string }) {
   const { _ } = useLingui()
   const showFree =
     (props.model.cost?.input ?? 0) === 0 &&
@@ -46,21 +46,29 @@ export function ModelManagerRow(props: { model: LocalModel; compact?: boolean })
     !props.model.name.toLowerCase().includes("free")
 
   return (
-    <div class="model-manager-name w-full min-w-0 flex items-center gap-x-2 text-left text-13-regular">
-      <span class="model-manager-model-name min-w-0 truncate flex-1">{props.model.name}</span>
-      <Show when={showFree}>
-        <Tag>{_(freeTag)}</Tag>
-      </Show>
-      <Show when={!props.compact && props.model.latest}>
-        <Tag>{_(latestTag)}</Tag>
+    <div class="w-full min-w-0 flex flex-col gap-y-0.5 text-left">
+      <div class="model-manager-name w-full min-w-0 flex items-center gap-x-2 text-13-regular">
+        <span class="model-manager-model-name min-w-0 truncate flex-1">{props.model.name}</span>
+        <Show when={showFree}>
+          <Tag>{_(freeTag)}</Tag>
+        </Show>
+        <Show when={!props.compact && props.model.latest}>
+          <Tag>{_(latestTag)}</Tag>
+        </Show>
+      </div>
+      <Show when={props.providerLabel}>
+        <span
+          class="model-manager-provider-name w-full truncate text-12-regular text-text-weak"
+          title={props.providerLabel}
+        >
+          {props.providerLabel}
+        </span>
       </Show>
     </div>
   )
 }
 
-type QuickSwitcherEntry = ReturnType<typeof listQuickSwitcherEntries<LocalModel>>[number]
-
-export const QuickSwitcherList: Component<{
+export const ModelSelectionList: Component<{
   provider?: string
   class?: string
   onSelect: () => void
@@ -72,36 +80,68 @@ export const QuickSwitcherList: Component<{
     void providers.ensureCatalog().catch(() => {})
   })
 
-  const models = createMemo<QuickSwitcherEntry[]>(() =>
-    listQuickSwitcherEntries(local.model.quickSwitcher(), local.model.recent(), props.provider),
+  const [query, setQuery] = createSignal("")
+  const searching = () => query().length > 0
+  const entries = createMemo(() =>
+    listModelSelectionEntries(local.model.all(), local.model.quickSwitcher(), local.model.recent(), props.provider),
   )
-
-  const current = createMemo<QuickSwitcherEntry | undefined>(() => {
-    const selected = local.model.current()
-    if (!selected) return undefined
-    return models().find((model) => model.provider.id === selected.provider.id && model.id === selected.id)
-  })
+  const commonKeys = createMemo(() => new Set(entries().common.map(modelSelectionKey)))
+  const models = createMemo(() => [
+    ...entries().common,
+    ...entries().catalog.filter((model) => !commonKeys().has(modelSelectionKey(model))),
+  ])
 
   const { _ } = useLingui()
+  const providerLabel = (provider: LocalModel["provider"]) => {
+    const ambiguous =
+      provider.name === _(commonLabel) ||
+      providers.all().some((other) => other.id !== provider.id && other.name === provider.name)
+    return ambiguous ? `${provider.name} (${provider.id})` : provider.name
+  }
   return (
-    <List<QuickSwitcherEntry>
-      class={`model-quick-switcher flex-1 min-h-0 [&_[data-slot=list-scroll]]:flex-1 [&_[data-slot=list-scroll]]:min-h-0 ${props.class ?? ""}`}
-      search={{ placeholder: _(searchModelsPlaceholder), autofocus: true }}
-      emptyMessage={_(noQuickSwitchLabel)}
-      key={(x) => x.listKey}
-      items={models()}
-      current={current()}
-      filterKeys={["provider.name", "name", "id"]}
-      groupBy={(x) => x.group}
-      sortGroupsBy={sortModelGroups(globalSync.data.provider.profiles)}
-      onSelect={(x) => {
-        if (!x) return
-        local.model.set({ modelID: x.id, providerID: x.provider.id }, { recent: true })
-        props.onSelect?.()
-      }}
-    >
-      {(model) => <ModelManagerRow model={model} compact />}
-    </List>
+    <div class={`model-selection flex min-h-0 flex-1 flex-col ${props.class ?? ""}`}>
+      <List<LocalModel>
+        class="model-quick-switcher flex-1 min-h-0 [&_[data-slot=list-scroll]]:flex-1 [&_[data-slot=list-scroll]]:min-h-0"
+        search={{ placeholder: _(searchModelsPlaceholder), autofocus: true, onChange: setQuery }}
+        emptyMessage={_(noConnectedLabel)}
+        key={modelSelectionKey}
+        selectOnTab={false}
+        items={models()}
+        current={local.model.current()}
+        filterKeys={["provider.name", "provider.id", "name", "id"]}
+        groupBy={(model) =>
+          searching()
+            ? ""
+            : commonKeys().has(modelSelectionKey(model))
+              ? "common"
+              : JSON.stringify(["provider", model.provider.id])
+        }
+        groupLabel={(group) => {
+          if (group.category === "common") return _(commonLabel)
+          const provider = group.items[0]?.provider
+          return provider ? providerLabel(provider) : group.category
+        }}
+        sortGroupsBy={(left, right) =>
+          Number(right.category === "common") - Number(left.category === "common") ||
+          sortModelGroups(globalSync.data.provider.profiles)(left, right)
+        }
+        onSelect={(model) => {
+          if (!model) return
+          local.model.set({ modelID: model.id, providerID: model.provider.id }, { recent: true })
+          props.onSelect()
+        }}
+      >
+        {(model) => (
+          <ModelManagerRow
+            model={model}
+            compact
+            providerLabel={
+              searching() || commonKeys().has(modelSelectionKey(model)) ? providerLabel(model.provider) : undefined
+            }
+          />
+        )}
+      </List>
+    </div>
   )
 }
 
@@ -113,10 +153,6 @@ function optionalLocal() {
   }
 }
 
-function modelKey(model: ModelKey) {
-  return `${model.providerID}:${model.modelID}`
-}
-
 export type QuickSwitcherModelPreference = QuickSwitcherPreference
 
 function nextQuickSwitcherPreferences(
@@ -125,7 +161,7 @@ function nextQuickSwitcherPreferences(
   model: ModelKey,
   included: boolean,
 ): QuickSwitcherModelPreference[] {
-  const recommendedByDefault = recommended.has(modelKey(model))
+  const recommendedByDefault = recommended.has(modelRefKey(model))
   const nextState: "add" | "remove" | undefined =
     included === recommendedByDefault ? undefined : included ? "add" : "remove"
   const index = preferences.findIndex((item) => item.providerID === model.providerID && item.modelID === model.modelID)
@@ -171,17 +207,17 @@ export const ConnectedModelManager: Component<{
   const selectable = () => props.selectable !== false
   const currentModel = () => (props.selectable === false ? undefined : local?.model.current())
   const recommended = createMemo(() => recommendQuickSwitcherModels(models(), providers.default()))
-  const recommendedSet = createMemo(() => new Set(recommended().map(modelKey)))
+  const recommendedSet = createMemo(() => new Set(recommended().map(modelRefKey)))
   const quickSwitcherSet = createMemo(
     () =>
       new Set(
         resolveQuickSwitcherModels(
           recommended(),
           props.quickSwitcher ?? local?.model.quickSwitcherPreferences() ?? [],
-        ).map(modelKey),
+        ).map(modelRefKey),
       ),
   )
-  const inQuickSwitcher = (model: ModelKey) => quickSwitcherSet().has(modelKey(model))
+  const inQuickSwitcher = (model: ModelKey) => quickSwitcherSet().has(modelRefKey(model))
   const setQuickSwitcher = (model: ModelKey, included: boolean) => {
     const current: QuickSwitcherModelPreference[] = props.quickSwitcher ?? local?.model.quickSwitcherPreferences() ?? []
     const next = nextQuickSwitcherPreferences(current, recommendedSet(), model, included)
@@ -201,7 +237,7 @@ export const ConnectedModelManager: Component<{
       class={props.class}
       search={{ placeholder: _(searchModelsPlaceholder), autofocus: props.searchAutofocus }}
       emptyMessage={_(noConnectedLabel)}
-      key={(x) => `${x.provider.id}:${x.id}`}
+      key={modelSelectionKey}
       items={models()}
       current={currentModel()}
       interactive={selectable()}
@@ -224,8 +260,8 @@ export const ConnectedModelManager: Component<{
           <div class="model-manager-actions flex items-center gap-x-3 shrink-0" onClick={(e) => e.stopPropagation()}>
             <Switch
               aria-label={_({
-                id: "settings.models.quickSwitcher.toggle",
-                message: "Include {model} in quick switcher",
+                id: "settings.models.common.toggle",
+                message: "Include {model} in common models",
                 values: { model: model.name },
               })}
               checked={inQuickSwitcher({ modelID: model.id, providerID: model.provider.id })}
@@ -233,7 +269,7 @@ export const ConnectedModelManager: Component<{
                 setQuickSwitcher({ modelID: model.id, providerID: model.provider.id }, checked)
               }}
             >
-              <span class="model-manager-quick-label text-12-regular text-text-weak">{_(quickLabel)}</span>
+              <span class="model-manager-quick-label text-12-regular text-text-weak">{_(commonLabel)}</span>
             </Switch>
           </div>
         </div>

@@ -41,6 +41,12 @@ export function createAutoScroll(options: AutoScrollOptions) {
   let smoothForce = false
   let navigating = false
   const motion = createScrollMotion(() => options.motionTarget?.())
+  createEffect(
+    on(
+      () => options.motionTarget?.(),
+      () => motion.cancel(),
+    ),
+  )
 
   const [store, setStore] = createStore({
     contentRef: undefined as HTMLElement | undefined,
@@ -153,6 +159,7 @@ export function createAutoScroll(options: AutoScrollOptions) {
 
   const beginMovement = () => {
     navigating = false
+    if (scroll && Math.abs(scroll.scrollTop - (anchoredScrollTop ?? previousOffset)) > 0.5) clearReadingAnchor()
     anchoredScrollTop = undefined
     movementOffset = scroll?.scrollTop
   }
@@ -239,6 +246,12 @@ export function createAutoScroll(options: AutoScrollOptions) {
     }
   }
 
+  const handleLayoutRestored = (event: Event) => {
+    if (!enabled() || !store.userScrolled || !(event.target instanceof Element)) return
+    if (!readingAnchor?.owner.contains(event.target)) return
+    preserveReadingAnchor()
+  }
+
   const handleInteraction = (event?: Event) => {
     navigating = false
     movementOffset = undefined
@@ -250,6 +263,21 @@ export function createAutoScroll(options: AutoScrollOptions) {
     navigating = true
     stop()
     clearReadingAnchor()
+  }
+
+  const restoreReadingLayout = () => {
+    if (movementOffset !== undefined && scroll && Math.abs(scroll.scrollTop - movementOffset) > 0.5) {
+      scheduleMeasure()
+      return
+    }
+    readingAnchor?.restore()
+    if (!readingAnchor || !readingAnchor.owner.isConnected) preserveReadingAnchor()
+    if (scroll && readingAnchor) {
+      anchoredScrollTop = scroll.scrollTop
+      anchoredScrollHeight = scroll.scrollHeight
+      if (movementOffset !== undefined) movementOffset = scroll.scrollTop
+    }
+    scheduleMeasure()
   }
 
   const resizeObserver = makeResizeObserver(
@@ -265,18 +293,7 @@ export function createAutoScroll(options: AutoScrollOptions) {
         flushScrollToBottom()
         return
       }
-      if (movementOffset !== undefined && scroll && Math.abs(scroll.scrollTop - movementOffset) > 0.5) {
-        scheduleMeasure()
-        return
-      }
-      readingAnchor?.restore()
-      if (!readingAnchor || !readingAnchor.owner.isConnected) preserveReadingAnchor()
-      if (scroll && readingAnchor) {
-        anchoredScrollTop = scroll.scrollTop
-        anchoredScrollHeight = scroll.scrollHeight
-        if (movementOffset !== undefined) movementOffset = scroll.scrollTop
-      }
-      scheduleMeasure()
+      restoreReadingLayout()
     },
     { box: "border-box" },
   )
@@ -288,6 +305,18 @@ export function createAutoScroll(options: AutoScrollOptions) {
     onCleanup(() => {
       for (const target of targets) if (target) resizeObserver.unobserve(target)
     })
+  })
+
+  createEffect(() => {
+    const owner = readingAnchorOwner()
+    if (!enabled() || !owner) return
+    // Virtual placement can change an anchor's offset without resizing it or the content extent.
+    const observer = new MutationObserver(() => {
+      if (enabled()) restoreReadingLayout()
+    })
+    for (let element: HTMLElement | null = owner; element && element !== scroll; element = element.parentElement)
+      observer.observe(element, { attributes: true, attributeFilter: ["style"] })
+    onCleanup(() => observer.disconnect())
   })
 
   createEffect(
@@ -371,12 +400,14 @@ export function createAutoScroll(options: AutoScrollOptions) {
       el.addEventListener("pointerdown", handlePointerDown)
       el.addEventListener("touchstart", handleTouchStart, { passive: true })
       el.addEventListener("keydown", handleKeyDown)
+      el.addEventListener("content-layout-restored", handleLayoutRestored)
 
       cleanup = () => {
         el.removeEventListener("wheel", handleWheel)
         el.removeEventListener("pointerdown", handlePointerDown)
         el.removeEventListener("touchstart", handleTouchStart)
         el.removeEventListener("keydown", handleKeyDown)
+        el.removeEventListener("content-layout-restored", handleLayoutRestored)
         window.removeEventListener("pointerup", handlePointerUp)
         window.removeEventListener("touchend", handleTouchEnd)
       }

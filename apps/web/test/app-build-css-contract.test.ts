@@ -156,6 +156,10 @@ function findBlockStart(css: string, start: number, end: number): number {
       else if (char === quote) quote = undefined
       continue
     }
+    if (char === "\\") {
+      index++
+      continue
+    }
     if (char === '"' || char === "'") {
       quote = char
       continue
@@ -177,6 +181,10 @@ function findBlockEnd(css: string, blockStart: number, end: number): number {
     if (quote) {
       if (char === "\\") index++
       else if (char === quote) quote = undefined
+      continue
+    }
+    if (char === "\\") {
+      index++
       continue
     }
     if (char === '"' || char === "'") {
@@ -240,6 +248,10 @@ function isReducedMotionAtRule(prelude: string): boolean {
 }
 
 describe("CSS rule collection", () => {
+  test("keeps escaped selector delimiters separate from rule blocks", () => {
+    const css = String.raw`.\[\{\"\]{color:red}.target{width:100%}`
+    expect(collectRootRuleBodies(css, ".target")).toEqual(["width:100%"])
+  })
   test("keeps media-query rules out of root selector results", () => {
     const selector = "[data-component=compaction-card][data-status=running]:before"
     const css = `/*! generated CSS */@layer base{${selector}{animation:compaction-card-shimmer}@media (prefers-reduced-motion: reduce){${selector}{animation:none}}}`
@@ -682,6 +694,7 @@ async function expectPromptDockActivityFlow(css: string) {
         content.style.setProperty("--prompt-height", `${dockRect.height}px`)
         return {
           dockPaddingTop: getComputedStyle(dock).paddingTop,
+          floatPaddingBottom: getComputedStyle(float).paddingBottom,
           dockBottom: dockRect.bottom,
           dockHeight: dockRect.height,
           composerBottom: composerRect.bottom,
@@ -693,32 +706,34 @@ async function expectPromptDockActivityFlow(css: string) {
     const desktop = await measure()
     expect(desktop.dockPaddingTop).toBe("0px")
     expect(desktop.dockBottom).toBe(400)
-    expect(desktop.dockHeight).toBe(136)
+    expect(desktop.floatPaddingBottom).toBe("8px")
+    expect(desktop.dockHeight).toBe(144)
     expect(desktop.composerBottom).toBe(384)
-    expect(desktop.composerOffset).toBe(40)
-    expect(desktop.contentPaddingBottom).toBe("168px")
+    expect(desktop.composerOffset).toBe(48)
+    expect(desktop.contentPaddingBottom).toBe("176px")
 
     await page.setViewportSize({ width: 1200, height: 800 })
     const tallDesktop = await measure()
     expect(tallDesktop.dockBottom).toBe(800)
-    expect(tallDesktop.dockHeight).toBe(144)
+    expect(tallDesktop.dockHeight).toBe(152)
     expect(tallDesktop.composerBottom).toBe(776)
-    expect(tallDesktop.composerOffset).toBe(40)
-    expect(tallDesktop.contentPaddingBottom).toBe("176px")
+    expect(tallDesktop.composerOffset).toBe(48)
+    expect(tallDesktop.contentPaddingBottom).toBe("184px")
 
     await page.setViewportSize({ width: 390, height: 400 })
     const mobileBusy = await measure()
     expect(mobileBusy.dockPaddingTop).toBe("0px")
     expect(mobileBusy.dockBottom).toBe(400)
-    expect(mobileBusy.dockHeight).toBe(132)
+    expect(mobileBusy.dockHeight).toBe(140)
     expect(mobileBusy.composerBottom).toBe(388)
-    expect(mobileBusy.composerOffset).toBe(40)
+    expect(mobileBusy.composerOffset).toBe(48)
     expect(mobileBusy.contentPaddingBottom).toBe("24px")
 
     await page.evaluate(() => document.querySelector("[data-busy]")?.remove())
     const mobileIdle = await measure()
     expect(mobileIdle.dockBottom).toBe(400)
     expect(mobileIdle.dockHeight).toBe(92)
+    expect(mobileIdle.floatPaddingBottom).toBe("0px")
     expect(mobileIdle.composerBottom).toBe(388)
     expect(mobileIdle.composerOffset).toBe(0)
     await page.setViewportSize({ width: 1200, height: 400 })
@@ -879,14 +894,14 @@ describe("app production build contract", () => {
         declarations: ["overflow:auto", "overflow-anchor:none"],
       })
       expect(collectRootRuleBodies(css, "[data-component=process-viewport]").join(";")).toMatch(
-        /max-height:min\(20rem,var\(--process-viewport-limit,\s*45dvh\)\)/,
+        /max-height:min\(20rem,\s*var\(--process-viewport-limit,\s*45dvh\)\)/,
       )
       const runningProcessRules = collectRuleMatches(css, "[data-slot=process-event-icon][data-running]")
       const rootMotion = runningProcessRules
         .filter((rule) => !rule.ancestors.some((ancestor) => ancestor.startsWith("@media")))
         .map((rule) => rule.body)
         .join(";")
-      expect(rootMotion, "Missing running process icon animation").toContain("animation:process-event-spin")
+      expect(rootMotion, "Missing running process icon animation").toMatch(/animation:[^;]*\bprocess-event-spin\b/)
 
       const reducedMotion = runningProcessRules
         .filter((rule) => rule.ancestors.some(isReducedMotionAtRule))

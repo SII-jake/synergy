@@ -1,3 +1,4 @@
+import { InputAssistance } from "@ericsanchezok/synergy-util/input-assistance"
 import { resolveSessionReference } from "@/utils/session-reference"
 import { type Accessor, Setter, batch, onCleanup, startTransition } from "solid-js"
 import { produce, reconcile, type SetStoreFunction } from "solid-js/store"
@@ -23,6 +24,7 @@ import type {
   FileAttachmentPart,
   NoteAttachmentPart,
   Prompt,
+  QuoteAttachmentPart,
   SessionAttachmentPart,
   UploadedAttachmentPart,
 } from "@/context/prompt"
@@ -44,12 +46,7 @@ import { sendSessionCommand } from "./session-command"
 import type { BlueprintSlot, PromptInputMode, PromptInputProps, PromptInputStore } from "./types"
 import { buildLightLoopInstructions } from "./light-loop-instructions"
 import { getPendingLightLoopSlashBlock, resolveSlashCommandIntent, type SlashUiCommand } from "./slash-command-intent"
-import {
-  resolvePromptSubmitIntent,
-  shouldAllowPromptSubmit,
-  shouldBlockSubmitForUploadingAttachments,
-  shouldRunComposerBeforeSubmit,
-} from "./submit-intent"
+import { resolvePromptSubmitIntent, shouldAllowPromptSubmit, shouldRunComposerBeforeSubmit } from "./submit-intent"
 import { acquireNewSessionSubmitLock } from "./new-session-submit-lock"
 import {
   createNewSessionWorkspaceAcceptedProgress,
@@ -99,6 +96,7 @@ type PromptSubmitInput = {
   uploadedAttachments: Accessor<UploadedAttachmentPart[]>
   noteAttachments: Accessor<NoteAttachmentPart[]>
   sessionAttachments: Accessor<SessionAttachmentPart[]>
+  quoteAttachments: Accessor<QuoteAttachmentPart[]>
   attachmentsUploading: Accessor<boolean>
   attachmentsFailed?: Accessor<boolean>
   selectedControlProfile: Accessor<ControlProfileId>
@@ -121,7 +119,6 @@ type PromptSubmitInput = {
   addToHistory: (prompt: Prompt, mode: PromptInputMode) => void
   frontendCommands: Accessor<SlashUiCommand[]>
   working: Accessor<boolean>
-  abort: () => void
   editor: () => HTMLDivElement | undefined
   queueScroll: () => void
   onWorkspaceUnavailable: (request: WorkspaceRecoveryRequest) => void
@@ -192,12 +189,18 @@ export function usePromptSubmit(input: PromptSubmitInput) {
           attachments: input.uploadedAttachments().slice(),
           notes: input.noteAttachments().slice(),
           sessions: input.sessionAttachments().slice(),
+          quotes: input.quoteAttachments().slice(),
           mode: input.store.mode,
           currentContext,
-          draftSnapshot: createPromptDraftSnapshot({ prompt: currentPrompt, context: currentContext }),
+          draftSnapshot: createPromptDraftSnapshot({
+            prompt: currentPrompt,
+            context: currentContext,
+            assistance: prompt.assistance(),
+          }),
           failureRestoreSnapshot: createSubmitFailureRestoreSnapshot({
             prompt: currentPrompt,
             context: currentContext,
+            assistance: prompt.assistance(),
           }),
         }
       }
@@ -207,6 +210,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
         attachments,
         notes,
         sessions,
+        quotes,
         mode,
         currentContext,
         draftSnapshot,
@@ -241,10 +245,6 @@ export function usePromptSubmit(input: PromptSubmitInput) {
         working: input.working(),
         hasBlueprintSlot: !!blueprintSlot,
       })
-      if (submitIntent === "abort") {
-        input.abort()
-        return
-      }
       if (
         [...prompt.current(), ...prompt.context.items()].some(
           (part) => part.type === "file" && part.originScopeID && part.originScopeID !== sdk.scopeID,
@@ -253,7 +253,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
         showToast({ type: "warning", title: i18n._(projectFlowCopy.unavailableReference) })
         return
       }
-      if (shouldBlockSubmitForUploadingAttachments({ uploading: input.attachmentsUploading(), intent: submitIntent })) {
+      if (input.attachmentsUploading()) {
         if (input.attachmentsFailed?.()) {
           showToast({
             type: "warning",
@@ -335,7 +335,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
           agent: agent.name,
           model: { modelID: model.id, providerID: model.provider.id },
           variant: local.model.variant.displayed(),
-          metadata: { promptDraft: draftSnapshot },
+          metadata: { promptDraft: draftSnapshot, assistance: InputAssistance.submit(draftSnapshot.assistance, text) },
         })
         const parts = createSubmissionParts({
           id: partID,
@@ -344,6 +344,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
           attachments,
           notes,
           sessions,
+          quotes,
           workspace: input.props.newSessionCanonicalDirectory ?? sdk.directory,
         }).map((part) => ({ ...part, sessionID: submissionSessionID, messageID: submissionMessageID })) as Part[]
         return {
@@ -402,6 +403,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
           attachments,
           notes,
           sessions,
+          quotes,
           mode,
           currentContext,
           draftSnapshot,
@@ -980,6 +982,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
           attachments,
           notes,
           sessions,
+          quotes,
         })
           .then(() => {
             finishNewSessionTransition()
@@ -1000,15 +1003,6 @@ export function usePromptSubmit(input: PromptSubmitInput) {
 
       const getSessionPreviewData = async (attachment: SessionAttachmentPart) => {
         if (!attachment.scopeID) throw new Error("Session reference has not been migrated")
-        const [childStore] = globalSync.ensureScopeState(attachment.scopeID)
-        const cachedMessages = childStore.message[attachment.sessionId]
-        if (cachedMessages !== undefined) {
-          return {
-            messages: cachedMessages,
-            getParts: (messageID: string) => childStore.part[messageID] ?? [],
-          }
-        }
-
         const response = await client.session.messages({
           scopeID: attachment.scopeID,
           sessionID: attachment.sessionId,
@@ -1050,6 +1044,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
         attachments,
         notes,
         sessions,
+        quotes,
         workspace: activeSession.workspace?.path,
         sessionContent,
       })
@@ -1077,6 +1072,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
 
       const userMessageMetadata = {
         promptDraft: draftSnapshot,
+        assistance: InputAssistance.submit(draftSnapshot.assistance, text),
       }
 
       const optimisticMessage: Message | undefined = messageID
@@ -1286,6 +1282,7 @@ export function usePromptSubmit(input: PromptSubmitInput) {
               parts: requestParts,
               metadata: {
                 promptDraft: draftSnapshot,
+                assistance: InputAssistance.submit(draftSnapshot.assistance, text),
                 ...(createdSessionForSubmit ? { sessionTransition: { workspaceSelection } } : {}),
               },
             },

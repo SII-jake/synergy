@@ -1,14 +1,22 @@
 import { toolFeatureAvailable, toolRequiredFeatures } from "@ericsanchezok/synergy-ui/tool-result-presentation"
 import { useGlobalSDK } from "./global-sdk"
 import { ResourceReference } from "@ericsanchezok/synergy-util/resource-reference"
-import { catalogFileWorkspace } from "./file/workspace"
+import { AssetReference } from "@ericsanchezok/synergy-util/asset-reference"
+import { catalogFileWorkspace, workspaceFileResource } from "./file/workspace"
+import { createWorkbenchViewExecutor } from "./workbench-view"
+import type { WorkbenchView } from "@ericsanchezok/synergy-util/workbench-view"
 import { buildWorkspaceFileBrowserUrl } from "@/utils/workspace-file-url"
 import { generateUUID } from "@ericsanchezok/synergy-util/uuid"
 import { useNoteDocuments } from "@/components/note/documents"
 import { noteReferenceExcerpt, resolveNoteReference } from "./note-reference"
 import { createResourcePreviewCache } from "./resource-preview-cache"
-import { fileWriteErrorMessage } from "./file/errors"
+import { fileWriteErrorMessage, isWorkspaceFileNotFoundError } from "./file/errors"
 import { usePlatform } from "./platform"
+import {
+  BROWSER_PROTOCOL_VERSION,
+  BrowserNativePresentationCapabilityResultSchema,
+  type BrowserNativePresentationCapabilityResult,
+} from "@ericsanchezok/synergy-browser-core"
 import { Dialog } from "@ericsanchezok/synergy-ui/dialog"
 import { List } from "@ericsanchezok/synergy-ui/list"
 import { usePluginHost } from "@/plugin/host"
@@ -24,6 +32,7 @@ import {
   type ResourceOpenResult,
   type ResourceOpenOptions,
   type ResourcePreview,
+  type ResourceAvailability,
   type ToolReviewTarget,
   type ToolActivityTarget,
   type ActivityDetailTarget,
@@ -58,6 +67,8 @@ import { isOptimisticMessagePending } from "./session-optimistic-message"
 import { useBrowserCatalog } from "@/components/workspace/browser/browser-catalog"
 import {
   browserWorkbenchRoute,
+  browserPageTab,
+  browserURLTitle,
   sameBrowserCatalog,
   type BrowserWorkbenchRoute,
 } from "@/components/workspace/browser/browser-workbench-model"
@@ -135,6 +146,50 @@ export function ResourceOpenProvider(props: ParentProps) {
   const noteDocuments = useNoteDocuments()
   const previewCache = createResourcePreviewCache<ResourcePreview>()
   const notePreviewTargets = createResourcePreviewCache<Awaited<ReturnType<typeof resolveNoteReference>>>()
+  let nativeCapability:
+    | {
+        bridge: NonNullable<typeof platform.browserNative>
+        serverUrl: string
+        selection: ReturnType<typeof globalSDK.capabilities.current>
+        value?: BrowserNativePresentationCapabilityResult
+        pending: Promise<BrowserNativePresentationCapabilityResult>
+      }
+    | undefined
+  const readNativeCapability = (bridge: NonNullable<typeof platform.browserNative>) => {
+    const serverUrl = sdk.url
+    const selection = globalSDK.capabilities.current()
+    if (
+      nativeCapability?.bridge === bridge &&
+      nativeCapability.serverUrl === serverUrl &&
+      nativeCapability.selection === selection
+    )
+      return nativeCapability.value ?? nativeCapability.pending
+    const entry = {
+      bridge,
+      serverUrl,
+      selection,
+      value: undefined as BrowserNativePresentationCapabilityResult | undefined,
+      pending: bridge.presentationCapability({ protocolVersion: BROWSER_PROTOCOL_VERSION, serverUrl }),
+    }
+    nativeCapability = entry
+    void entry.pending.then(
+      (value) => {
+        const result = BrowserNativePresentationCapabilityResultSchema.safeParse(value)
+        if (result.success && !result.data.error && result.data.managedLocal && result.data.status === "ready")
+          entry.value = result.data
+        else if (nativeCapability === entry) nativeCapability = undefined
+      },
+      () => {
+        if (nativeCapability === entry) nativeCapability = undefined
+      },
+    )
+    return entry.pending
+  }
+  createEffect(() => {
+    const bridge = platform.browserNative
+    if (globalSDK.capabilities.has("browser") && bridge)
+      void Promise.resolve(readNativeCapability(bridge)).catch(() => undefined)
+  })
   const [previewEpoch, setPreviewEpoch] = createSignal(0)
   const ownerKey = () => JSON.stringify([sdk.url, sdk.scopeKey, params.id])
   const contextKey = () => JSON.stringify([ownerKey(), previewEpoch(), workbench.surface("side").selectionRevision()])
@@ -211,9 +266,11 @@ export function ResourceOpenProvider(props: ParentProps) {
       canCommit: () =>
         !disposed &&
         !options?.signal?.aborted &&
+        options?.canCommit?.() !== false &&
         ownerKey() === owner &&
         side.selectionRevision() === selectionRevision,
-      reuseExisting: !options?.newTab,
+      intent: options?.origin,
+      reuseExisting: options?.origin !== "agent" && !options?.newTab,
       forceNew: options?.newTab,
       init: {
         ...init,
@@ -230,8 +287,9 @@ export function ResourceOpenProvider(props: ParentProps) {
       if (side.selectionRevision() !== selectionRevision) return false
       throw new Error(_({ id: "app.reference.unavailable", message: "The resource is unavailable." }))
     }
-    setOpenedResource({ session, tabID: tab.id, origin: options?.focusTarget ?? (() => origin) })
-    return true
+    if (options?.origin !== "agent")
+      setOpenedResource({ session, tabID: tab.id, origin: options?.focusTarget ?? (() => origin) })
+    return tab
   }
 
   const openActivityDetail = (target: ActivityDetailTarget, part?: ToolPart) => {
@@ -463,6 +521,8 @@ export function ResourceOpenProvider(props: ParentProps) {
     })
 
   const openWorkspaceFile = async (path: string, options: ResourceOpenOptions = {}, mime?: string) => {
+    if (options.origin === "agent" && options.context?.state !== "bound")
+      throw new Error("An Agent file view requires the captured source Workspace.")
     if (options.context && options.context.state !== "bound") {
       const context = await chooseWorkspace(options.signal ?? new AbortController().signal)
       if (!context) return false
@@ -472,7 +532,8 @@ export function ResourceOpenProvider(props: ParentProps) {
     const owner = ownerKey()
     const side = workbench.surface("side")
     const revision = side.selectionRevision()
-    const current = () => !disposed && !options.signal?.aborted && ownerKey() === owner
+    const current = () =>
+      !disposed && !options.signal?.aborted && ownerKey() === owner && options.canCommit?.() !== false
     const response = await sdk.client.workspace.files.stat(
       {
         path: target.path,
@@ -482,6 +543,13 @@ export function ResourceOpenProvider(props: ParentProps) {
       { signal: options.signal, throwOnError: true },
     )
     if (!current() || side.selectionRevision() !== revision) return false
+    if (options.origin === "agent") {
+      const latest = workspaceTarget(path, options.context)
+      if (workspaceFileResource(latest.workspace, latest.path) !== workspaceFileResource(target.workspace, target.path))
+        return false
+      if (!response.data || response.data.type === "directory")
+        throw new Error("The target is not an available Workspace file.")
+    }
     const preview = classifyResourcePreview("", target.path)
     if (
       options.prefer === "preview" &&
@@ -512,10 +580,12 @@ export function ResourceOpenProvider(props: ParentProps) {
       directory: response.data?.type === "directory",
       signal: options.signal,
       focusTarget: options.focusTarget,
+      origin: options.origin,
+      canCommit: options.canCommit,
     })
-    if (current() && tab)
+    if (options.origin !== "agent" && current() && tab)
       setOpenedResource({ session: workbench.sessionKey(), tabID: tab.id, origin: options.focusTarget })
-    return current() && !!tab
+    return !disposed && !options.signal?.aborted && ownerKey() === owner && (tab ?? false)
   }
 
   const resolveUrl = (reference: ResourceReference.Target, context?: ResourceReference.Context) => {
@@ -537,12 +607,95 @@ export function ResourceOpenProvider(props: ParentProps) {
     }
   }
 
+  const inspectReference = async (
+    reference: ResourceReference.Target,
+    context?: ResourceReference.Context,
+  ): Promise<ResourceAvailability> => {
+    if (reference.kind === "asset") {
+      const attachment = attachmentFromReference(reference.url)
+      const url = attachment ? resolveAttachmentUrl(sdk.url, attachment) : undefined
+      // The asset route is content-addressed and immutable, so a plain existence
+      // probe decides this without downloading the bytes.
+      if (
+        url &&
+        (await fetch(url, { method: "HEAD" }).then(
+          (response) => response.ok,
+          () => true,
+        ))
+      )
+        return { state: "available" }
+      return {
+        state: "unavailable",
+        code: "missing-asset",
+        path: reference.url,
+        reason: _({ id: "app.reference.assetMissing", message: "This attachment is no longer stored." }),
+      }
+    }
+    if (reference.kind !== "workspace-file") return { state: "available" }
+    let target: ReturnType<typeof workspaceTarget>
+    try {
+      target = workspaceTarget(reference.path, context)
+    } catch (error) {
+      const unbound = context?.state !== "bound"
+      return {
+        state: "unavailable",
+        code: unbound ? "unbound-workspace" : "outside-workspace",
+        path: reference.path,
+        reason:
+          error instanceof Error
+            ? error.message
+            : _({ id: "app.reference.unavailable", message: "The resource is unavailable." }),
+      }
+    }
+    try {
+      const response = await sdk.client.workspace.files.stat(
+        {
+          path: target.path,
+          workspaceID: target.workspace.id,
+          workspaceGeneration: target.workspace.generation,
+        },
+        { throwOnError: true },
+      )
+      const node = response.data
+      if (!node)
+        return {
+          state: "unavailable",
+          code: "missing",
+          path: target.path,
+          reason: _({ id: "app.reference.fileMissing", message: "This file no longer exists." }),
+        }
+      if (node.ignored)
+        return {
+          state: "unavailable",
+          code: "ignored",
+          path: target.path,
+          reason: _({
+            id: "app.reference.fileIgnored",
+            message: "This path is excluded from the workspace, so it cannot be opened.",
+          }),
+        }
+      return { state: "available" }
+    } catch (error) {
+      if (isWorkspaceFileNotFoundError(error))
+        return {
+          state: "unavailable",
+          code: "missing",
+          path: target.path,
+          reason: _({ id: "app.reference.fileMissing", message: "This file no longer exists." }),
+        }
+      // A transient runtime failure must not rewrite a healthy reference into a
+      // placeholder; leave it to the image error path if it really cannot load.
+      return { state: "available" }
+    }
+  }
+
   const openNote = async (resource: Extract<OpenableResource, { kind: "note" }>, options: ResourceOpenOptions) => {
     if (!globalSDK.capabilities.has("note") || !workbench.getPanel("notes"))
       throw new Error(_({ id: "app.reference.unavailable", message: "The resource is unavailable." }))
     const owner = ownerKey()
     const captured = contextKey()
-    const current = () => !disposed && !options.signal?.aborted && contextKey() === captured
+    const current = () =>
+      !disposed && !options.signal?.aborted && options.canCommit?.() !== false && contextKey() === captured
     const note = await resolveNoteReference(sdk.client, sdk.scopeID, resource.id, options.signal)
     if (!current()) return false
     const state = { referenceLocation: options.location, referenceNavigation: generateUUID() }
@@ -554,33 +707,38 @@ export function ResourceOpenProvider(props: ParentProps) {
       : undefined
     if (existing) {
       workbench.updateTab(existing.id, { state: { ...(existing.state as object), ...state } })
-      workbench.activateTab("side", existing.id)
-      setOpenedResource({ session: workbench.sessionKey(), tabID: existing.id, origin: options.focusTarget })
-      return true
+      workbench.activateTab("side", existing.id, options.origin)
+      if (options.origin !== "agent")
+        setOpenedResource({ session: workbench.sessionKey(), tabID: existing.id, origin: options.focusTarget })
+      return existing
     }
     const tab = await workbench.openPanel("notes", {
       canCommit: current,
+      intent: options.origin,
       forceNew: options.newTab,
       init: { resourceId: note.id, source: note.scopeID, state },
     })
     if (!tab || disposed || options.signal?.aborted || ownerKey() !== owner) return false
-    setOpenedResource({ session: workbench.sessionKey(), tabID: tab.id, origin: options.focusTarget })
-    return true
+    if (options.origin !== "agent")
+      setOpenedResource({ session: workbench.sessionKey(), tabID: tab.id, origin: options.focusTarget })
+    return tab
   }
 
   const preview = async (resource: OpenableResource, options: ResourceOpenOptions = {}): Promise<ResourcePreview> => {
-    if (resource.kind === "url") resource = ResourceReference.parse(resource.url)
+    if (resource.kind === "url") resource = { ...ResourceReference.parse(resource.url), filename: resource.filename }
     const captured = contextKey()
     const client = sdk.client
     const scopeID = sdk.scopeID
     const location = options.location ?? ("location" in resource ? resource.location : undefined)
     const missing = _({
       id: "app.reference.previewUnavailable",
-      message: "A preview isn’t available. You can still open the reference.",
+      message: "Preview unavailable",
     })
     const base: ResourcePreview = {
       title:
-        resource.kind === "attachment" ? (resource.file.filename ?? "") : ResourceReference.format(resource, location),
+        resource.kind === "attachment"
+          ? (resource.file.filename ?? "")
+          : resource.filename || ResourceReference.format(resource, location),
       source: "",
       unavailable: missing,
     }
@@ -591,6 +749,69 @@ export function ResourceOpenProvider(props: ParentProps) {
     }
     try {
       options.signal?.throwIfAborted()
+      if (resource.kind === "asset" || resource.kind === "image") {
+        const file = attachmentFromReference(resource.url, resource.filename)
+        const asset = AssetReference.parse(resource.url)
+        const kind = classifyResourcePreview(file?.mime ?? resource.mime ?? "image/*", asset?.id).kind
+        base.source = _({ id: "app.reference.assetSource", message: "Attachment" })
+        const imageSource = _({ id: "app.reference.imageSource", message: "Image" })
+        base.title =
+          resource.filename && resource.filename !== resource.url
+            ? resource.filename
+            : kind === "image" || kind === "svg"
+              ? imageSource
+              : base.source
+        if (kind === "image" || kind === "svg") {
+          const src = resolveUrl(resource, options.context)
+          return src ? { title: base.title, source: imageSource, image: { src, alt: base.title } } : base
+        }
+        if (!asset || !["source", "markdown", "html"].includes(kind)) return base
+        const title = base.title
+        const start = location?.kind === "text" ? Math.max(0, location.line - 4) : 0
+        const value = await previewCache.read(
+          key("asset", asset.id, start),
+          async (signal) => {
+            const result = await client.asset.get(
+              { id: asset.id, scopeID },
+              { signal, throwOnError: true, parseAs: "stream" },
+            )
+            if (!(result.data instanceof ReadableStream)) return base
+            const reader = result.data.getReader()
+            const decoder = new TextDecoder()
+            let text = ""
+            let remaining = 24 * 1024
+            try {
+              while (remaining > 0 && text.split("\n").length <= start + 11) {
+                const chunk = await reader.read()
+                signal.throwIfAborted()
+                if (chunk.done) break
+                if (!(chunk.value instanceof Uint8Array)) return base
+                const bytes = chunk.value.subarray(0, remaining)
+                remaining -= bytes.byteLength
+                text += decoder.decode(bytes, { stream: true })
+              }
+            } finally {
+              await reader.cancel().catch(() => {})
+              reader.releaseLock()
+            }
+            return {
+              title,
+              source: base.source,
+              code: {
+                text: text
+                  .split("\n")
+                  .slice(start, start + 11)
+                  .join("\n")
+                  .slice(0, 6000),
+                startLine: start + 1,
+              },
+            }
+          },
+          options.signal,
+        )
+        assertCurrent()
+        return { ...value, title }
+      }
       if (resource.kind === "note") {
         base.source = _({ id: "app.reference.noteSource", message: "Note" })
         if (!globalSDK.capabilities.has("note")) return base
@@ -637,9 +858,12 @@ export function ResourceOpenProvider(props: ParentProps) {
         return latest ? project(latest.title(), latest.content()) : value
       }
       if (resource.kind === "workspace-file") {
+        const reference = resource
         base.source = _({ id: "app.reference.fileSource", message: "Workspace file" })
         if (!options.context || options.context.state !== "bound") return base
         const target = workspaceTarget(resource.path, options.context)
+        base.title = filenameFor(target)
+        base.path = ResourceReference.format(resource, location)
         const start = location?.kind === "text" ? Math.max(0, location.line - 4) : 0
         const project = (text: string, startLine: number): ResourcePreview => ({
           title: filenameFor(target),
@@ -673,7 +897,15 @@ export function ResourceOpenProvider(props: ParentProps) {
               path: target.path,
             }
             const stat = await client.workspace.files.stat(query, { signal, throwOnError: true })
-            if (!stat.data || stat.data.type === "directory" || stat.data.binary) return base
+            if (!stat.data || stat.data.type === "directory") return base
+            const kind = classifyResourcePreview("", target.path).kind
+            if (kind === "image" || kind === "svg") {
+              const src = resolveUrl(reference, options.context)
+              return src
+                ? { title: base.title, source: base.source, path: base.path, image: { src, alt: base.title } }
+                : base
+            }
+            if (stat.data.binary) return base
             const result = await client.workspace.files.read(
               { ...query, offset: start, limit: 11, mode: "range" },
               { signal, throwOnError: true },
@@ -703,7 +935,7 @@ export function ResourceOpenProvider(props: ParentProps) {
               ? metadata.unavailable === "authentication_required"
                 ? _({
                     id: "app.reference.previewSignIn",
-                    message: "Open this page to view content that requires sign-in.",
+                    message: "Sign-in required",
                   })
                 : missing
               : undefined
@@ -726,7 +958,14 @@ export function ResourceOpenProvider(props: ParentProps) {
     if (resource.kind === "workspace-file") return _({ id: "app.reference.openFile", message: "Open in Files" })
     if (resource.kind === "url" && globalSDK.capabilities.has("browser") && platform.browserNative)
       return _({ id: "app.reference.openBrowser", message: "Open in Browser" })
-    return _({ id: "app.reference.open", message: "Open reference" })
+    if (resource.kind === "asset" || resource.kind === "image") {
+      const file = attachmentFromReference(resource.url)
+      if (resource.kind === "image" || (file && isImageAttachment(file)))
+        return _({ id: "app.reference.openImage", message: "Open image" })
+      return _({ id: "app.reference.openAttachment", message: "Open file" })
+    }
+    if (resource.kind === "url") return _({ id: "app.reference.openWebsite", message: "Open website" })
+    return _({ id: "app.reference.open", message: "Open" })
   }
 
   const nativeLink = (reference: ResourceReference.Target) =>
@@ -767,13 +1006,8 @@ export function ResourceOpenProvider(props: ParentProps) {
       captured === ownerKey() &&
       globalSDK.capabilities.current() === selection &&
       side.selectionRevision() === revision
-    const { BROWSER_PROTOCOL_VERSION, BrowserNativePresentationCapabilityResultSchema } = await import(
-      "@ericsanchezok/synergy-browser-core"
-    )
-    const capability = await platform.browserNative.presentationCapability({
-      protocolVersion: BROWSER_PROTOCOL_VERSION,
-      serverUrl: sdk.url,
-    })
+    const prepared = readNativeCapability(platform.browserNative)
+    const capability = prepared instanceof Promise ? await prepared : prepared
     if (!current()) return { status: "cancelled" }
     const validated = BrowserNativePresentationCapabilityResultSchema.safeParse(capability)
     if (
@@ -856,7 +1090,7 @@ export function ResourceOpenProvider(props: ParentProps) {
     const tab = await workbench.openPanel("browser", {
       canCommit: current,
       forceNew: true,
-      init: { state: { url: input.url } },
+      init: { title: browserURLTitle(input.url), state: { url: input.url } },
       onOpening,
     })
     if (!current()) return { status: "cancelled" }
@@ -868,7 +1102,7 @@ export function ResourceOpenProvider(props: ParentProps) {
   const openAttachment = async (
     attachment: AttachmentFile,
     options?: ResourceOpenOptions & { serverUrl?: string },
-  ): Promise<boolean> => {
+  ): Promise<boolean | WorkbenchPanelTab> => {
     options = { ...options, context: attachmentReferenceContext(attachment, options?.context) }
     const captured = () => {
       const draft =
@@ -990,7 +1224,13 @@ export function ResourceOpenProvider(props: ParentProps) {
         )
       const source =
         resource.kind === "asset" ? resource.url : resource.kind === "attachment" ? resource.file.url : undefined
-      if (source && /^asset:\/\/[a-f0-9]{16}\.bin$/.test(source) && params.id && globalSDK.capabilities.has("media")) {
+      if (
+        options.origin !== "agent" &&
+        source &&
+        /^asset:\/\/[a-f0-9]{16}\.bin$/.test(source) &&
+        params.id &&
+        globalSDK.capabilities.has("media")
+      ) {
         const captured = ownerKey()
         const reference = await sdk.client.render.find(
           { sessionID: params.id, assetID: source.slice("asset://".length) },
@@ -1036,7 +1276,7 @@ export function ResourceOpenProvider(props: ParentProps) {
           return { status: "opened" }
         }
       }
-      let opened = false
+      let opened: boolean | WorkbenchPanelTab = false
       if (resource.kind === "attachment")
         opened = await openAttachment(resource.file, { ...options, serverUrl: resource.serverUrl })
       else if (resource.kind === "asset") {
@@ -1056,7 +1296,12 @@ export function ResourceOpenProvider(props: ParentProps) {
         )
       if (signal.aborted) return { status: "cancelled" }
       if (!opened) return { status: "cancelled" }
-      return { status: "opened" }
+      return {
+        status: "opened",
+        ...(options.origin === "agent" && typeof opened === "object"
+          ? { view: { viewId: opened.id, surface: "side" as const } }
+          : {}),
+      }
     } catch (error) {
       if (signal.aborted) return { status: "cancelled" }
       const reason =
@@ -1064,6 +1309,7 @@ export function ResourceOpenProvider(props: ParentProps) {
         (error instanceof Error
           ? error.message
           : _({ id: "app.reference.unavailable", message: "The resource is unavailable." }))
+      if (options.origin === "agent") return { status: "unavailable", reason }
       const reference = (() => {
         try {
           return resource.kind === "attachment"
@@ -1074,6 +1320,7 @@ export function ResourceOpenProvider(props: ParentProps) {
         }
       })()
       showToast({
+        key: `reference-open-failed\u0000${reference ?? reason}`,
         type: "error",
         title: _({ id: "app.reference.openFailed", message: "Couldn’t open reference" }),
         description: reason,
@@ -1110,6 +1357,82 @@ export function ResourceOpenProvider(props: ParentProps) {
     }
   }
 
+  const present = async (
+    target: WorkbenchView.Target,
+    supplied: ResourceOpenOptions = {},
+  ): Promise<ResourceOpenResult> => {
+    const options: ResourceOpenOptions = { ...supplied, origin: "agent", prefer: "workspace" }
+    if (target.kind !== "browser-page") return open(target, options)
+    if (!globalSDK.capabilities.has("browser") || !platform.browserNative || !workbench.getPanel("browser"))
+      return { status: "unavailable", reason: "Native Browser presentation is unavailable." }
+    const owner = ownerKey()
+    const side = workbench.surface("side")
+    const revision = side.selectionRevision()
+    const current = () =>
+      !disposed &&
+      !options.signal?.aborted &&
+      options.canCommit?.() !== false &&
+      ownerKey() === owner &&
+      side.selectionRevision() === revision
+    try {
+      const capability = BrowserNativePresentationCapabilityResultSchema.safeParse(
+        await readNativeCapability(platform.browserNative),
+      )
+      if (!current()) return { status: "cancelled" }
+      if (
+        !capability.success ||
+        !capability.data.managedLocal ||
+        capability.data.error ||
+        capability.data.status !== "ready"
+      )
+        return { status: "unavailable", reason: "Native Browser presentation is unavailable." }
+      const routes: BrowserWorkbenchRoute[] = [
+        { mode: "scope", scopeID: sdk.scopeID, path_directory: params.dir ?? sdk.scopeID },
+      ]
+      if (params.id)
+        routes.push({
+          mode: "session",
+          scopeID: sdk.scopeID,
+          sessionID: params.id,
+          path_directory: params.dir ?? sdk.scopeID,
+        })
+      for (const route of routes) {
+        const catalog = await browserCatalog.get(route)
+        if (!current()) return { status: "cancelled" }
+        const page = catalog.store.session.pages.find((page) => page.id === target.pageId)
+        if (!page) continue
+        if (page.status !== "active")
+          return {
+            status: "unavailable",
+            reason: "The Browser page is not active. Viewing never resumes or recreates a page.",
+          }
+        const init = browserPageTab(page, catalog.route)
+        const tab = await workbench.openPanel("browser", {
+          intent: "agent",
+          activate: false,
+          canCommit: () =>
+            current() &&
+            catalog.store.session.pages.some((page) => page.id === target.pageId && page.status === "active"),
+          init: {
+            ...init,
+            state: { ...(init.state && typeof init.state === "object" ? init.state : {}), focusAddress: false },
+          },
+        })
+        if (!current()) return { status: "cancelled" }
+        if (!tab) return { status: "unavailable", reason: "The Browser page could not be selected." }
+        workbench.activateTab("side", tab.id, "agent")
+        return { status: "opened", view: { viewId: tab.id, surface: "side" } }
+      }
+      return { status: "unavailable", reason: "The Browser page does not exist in the current Scope or Session." }
+    } catch (error) {
+      if (!current()) return { status: "cancelled" }
+      return {
+        status: "unavailable",
+        reason: error instanceof Error ? error.message : "The Browser page is unavailable.",
+      }
+    }
+  }
+
   onMount(() => {
     onCleanup(
       plugins.resources.register((resource) => {
@@ -1123,16 +1446,19 @@ export function ResourceOpenProvider(props: ParentProps) {
 
   const controller = {
     open,
+    present,
     preview,
     openLabel,
     nativeLink,
     contextKey,
     resolveUrl,
+    inspectReference,
     openToolReview,
     openToolActivity,
     isToolActivitySelected,
     openActivityDetail,
     isActivityDetailSelected,
   }
+  createWorkbenchViewExecutor(controller)
   return <BaseResourceOpenProvider value={controller}>{props.children}</BaseResourceOpenProvider>
 }

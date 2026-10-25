@@ -166,8 +166,16 @@ export class NativeWorkspaceFiles implements WorkspaceFileHost {
     const mount = receipt.mount
     if (mount.workspaceID !== input.workspaceID || mount.generation !== input.generation)
       throw new Error("Workspace mount changed")
-    if ((await identifyFilesystemObject(mount.path)).physicalID !== mount.physicalID)
+    const actual = await identifyFilesystemObject(mount.path)
+    if (actual.physicalID !== mount.physicalID) {
+      const comparable =
+        (mount.physicalID.startsWith("volume-v1:") && actual.physicalID.startsWith("volume-v1:")) ||
+        (mount.physicalID.startsWith("overlay:") && actual.physicalID.startsWith("overlay:")) ||
+        (/^\d+:\d+:\d+$/.test(mount.physicalID) && /^\d+:\d+:\d+$/.test(actual.physicalID))
+      if (receipt.input.source.kind === "directory" && actual.directory && comparable)
+        throw new WorkspaceErrors.DirectoryIdentityChangedError()
       throw new Error("Workspace directory changed")
+    }
     return mount
   }
   private async required(reference: WorkspaceProtocol.Reference) {
@@ -198,7 +206,7 @@ export class NativeWorkspaceFiles implements WorkspaceFileHost {
               },
               {
                 ignore: [
-                  ...FileWatcherEvents.workspaceSubscriptionIgnores([]).filter(
+                  ...FileWatcherEvents.workspaceSubscriptionIgnores().filter(
                     (pattern) => pattern !== ".git" && pattern !== "**/.git/**",
                   ),
                   ".git/objects",
@@ -358,7 +366,11 @@ export class NativeWorkspaceFiles implements WorkspaceFileHost {
         if (input.protectSensitive) this.protectedTarget(mount, target)
         const current = await NativeFileMutation.snapshot(target)
         if (receipt.effectStarted) {
-          if (current?.version === `sha256:${WorkspaceTree.hash(bytes)}`) return
+          if (
+            current?.version === `sha256:${WorkspaceTree.hash(bytes)}` &&
+            (input.mode === undefined || (current.mode & 0o777) === input.mode)
+          )
+            return
           throw new Error("Workspace write outcome is unknown; the mutation cannot be repeated")
         }
         if ((current?.version ?? null) !== input.expectedVersion) throw new NativeFileMutation.ConflictError()
@@ -367,6 +379,7 @@ export class NativeWorkspaceFiles implements WorkspaceFileHost {
             path: path.join(mount.path, input.path),
             content: bytes,
             expectedVersion: input.expectedVersion,
+            mode: input.mode,
             createParents: true,
             owner: this.options.owner,
             start,

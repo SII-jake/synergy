@@ -24,7 +24,7 @@ Every model-visible tool schema includes optional `workBrief`: One short sentenc
 | `bash` | `code.execute` | Run a shell command; default directory: ${directory}. Select another directory with workdir rather than cd. Use this for terminal operations and command-line reads (rg, rg --files, find); prefer the s |
 | `blueprint_loop_approve` | `orchestration.task` | Accept the bound BlueprintLoop only when every required outcome is verified and in scope. Briefly state the conclusion and decisive checks; reference detailed evidence. Only its recorded reviewer can  |
 | `blueprint_loop_reject` | `orchestration.task` | Return the bound BlueprintLoop for corrections. State unmet requirements, reproduction evidence and actionable fixes concisely; reference detailed reports. Optional improvements alone do not block acc |
-| `blueprint_loop_stop` | `orchestration.task` | Request independent final review after checking the complete Blueprint, user instructions and results. Summarize the outcome, key checks and limitations briefly; reference detailed reports. After succ |
+| `blueprint_loop_stop` | `orchestration.task` | Stop Blueprint execution by requesting independent review or pausing for user input. Only the bound execution session may use this tool. Use action "request_review" (the default) only after checking t |
 | `boss_assign` | `orchestration.session` | Assign a task to a direct-child worker session in the Boss Mode tree. The task is delivered as an inbox message to the worker; the worker processes it and reports back through boss_report. Assigning t |
 | `boss_cancel` | `orchestration.session` | Cancel a task (or all tasks) assigned to a direct-child worker in the Boss Mode tree. If the worker is running, its turn is interrupted; matching pending inbox tasks are removed. Use taskID to cancel  |
 | `boss_project` | `orchestration.session` | Create a new project as a runtime colleague: create the project directory if missing, bind it as a project Scope, and create a project boss session in that scope. Only a boss-role session (the runtime |
@@ -49,7 +49,6 @@ Every model-visible tool schema includes optional `workBrief`: One short sentenc
 | `browser_screenshot` | `browser.inspect` | Capture exactly one PNG screenshot type: viewport, full page, clip, or uniquely matched locator. Models that accept PNG input receive it directly; other models receive a saved local path and can use l |
 | `browser_snapshot` | `browser.inspect` | Capture the current accessibility and interactive DOM snapshot. Returned opaque refs are valid only with the returned snapshotId and current document generation. |
 | `browser_upload` | `browser.interact` | Upload permission-reviewed workspace files to one uniquely matched file input through isolated staging. |
-| `browser_view` | `browser.inspect` | Control the Browser Side Workspace panel. Show or hide the Browser UI, switch focus to the browser page, or query the Side Workspace open state. This does not affect CDP or the running browser — only  |
 | `browser_wait` | `browser.inspect` | Wait for a specific page condition: load state, URL, title, text, locator state, download, or dialog. The result only reports that the requested condition was observed; it is never evidence of busines |
 | `channel_push` | `orchestration.session` | 把结果或状态显式推送到渠道(或回复某条消息),是 Boss Mode 的显式回执工具。Push a text receipt to a channel chat, or reply to an inbound message — the only outbound delivery surface for boss-role sessions. accountId defaults to the  |
 | `channel_reaction_only` | `communication.deliver` | End the turn with only a reaction on the user's inbound message: add that reaction and send no text, card, attachment, or other message. Use this only when the message needs no answer at all — a pure  |
@@ -113,9 +112,10 @@ Every model-visible tool schema includes optional `workBrief`: One short sentenc
 | `view_file` | `code.read` | Read a file through the anchored coding harness. Use this instead of `read` when the content may feed `revise_file` or `resolve_conflicts`. The output starts with a real `[path#TAG]` header followed b |
 | `view_image` | `code.analyze` | Load an image file from the selected Workspace into the current model context for direct visual inspection. Use this when the active model supports the image's format and you need to inspect it yourse |
 | `webfetch` | `search.web` | - Fetches content from a specified URL - Takes a URL and optional format as input - Fetches the URL content, converts to requested format (markdown by default) - Returns the content in the specified f |
+| `workbench_view` | `platform.presentation` | Show an existing note, Workspace file, Browser page or immutable asset in a frontend actively viewing this Session; hide a returned viewId or inspect views. This only presents existing resources: it d |
 | `worktree_archive` | `platform.config` | Archive a finished Synergy-managed git worktree. Use when isolated work is complete, including from the running owner turn, or to reclaim another idle worktree. Optional target accepts a name, ID, bra |
 | `worktree_enter` | `platform.config` | Create or enter a git worktree for the current session.  |
-| `worktree_leave` | `platform.config` | Leave the current git worktree and return to the main checkout. Unbinds the session from the worktree,  |
+| `worktree_leave` | `platform.config` | Leave the current git worktree and return to the main checkout. Unbinds the session from the worktree and  |
 | `worktree_list` | `platform.config` | List all git worktrees in the current repository. Returns each worktree's path, branch, state, and a cleanup recommendation for non-main managed worktrees. The currently active worktree is marked. |
 | `write` | `code.write` | Writes a file to the local filesystem. Usage: - This tool will overwrite the existing file if there is one at the provided path. - If this is an existing file, you MUST use the Read tool first to read |
 
@@ -231,7 +231,7 @@ Manage Synergy agent definitions: create, update, disable, delete, inspect, and 
 
 Kind: `code.write`
 
-Apply a complete text patch to the selected Workspace. Read existing source files with read first. Permissions remain unchanged. Pass an object with patch containing exactly one document: *** Begin Patch *** Add File: notes.txt +New text *** Update File: source.ts @@ -old text +new text *** Delete File: obsolete.txt *** End Patch An Update may contain *** Move to: destination immediately after its header, with or without text hunks. Destinations must be absent; move parents must exist. Prefix unchanged lines with a space, removals with -, and additions with +. Each @@ hunk needs unique exact original context, including whitespace. An optional @@ followed by a space and an exact anchor line narrows the following hunk. *** End of File may finish the final hunk and requires a match at the actual tail; insertion without context requires this marker. Relative paths resolve in the selected Workspace. Existing files must be regular UTF-8 text and unchanged since your read. The whole patch is validated and authorized before any target changes. Duplicate/aliased paths, overlapping hunks, malformed documents, binary files, symlinks, stale reads and ambiguous matches are rejected. Updates preserve BOM, unchanged line endings and terminal-newline state. Add uses LF and a terminal newline unless empty. Sections commit in order with version checks. This is not a multi-file transaction: a failure or cancellation stops remaining work and does not roll back earlier effects. Results identify committed, failed, not-started, unknown and unsaved stages, including update-before-move failures. Inspect partial/unresolved results and current files before issuing a new patch; never replay the whole patch to retry an uncertain operation.
+Apply a complete text patch to the selected Workspace. Read existing source files with read first. Permissions remain unchanged. Pass an object with patch containing exactly one document: *** Begin Patch *** Add File: notes.txt +New text *** Update File: source.ts @@ -old text +new text *** Delete File: obsolete.txt *** End Patch An Update may contain *** Move to: destination immediately after its header, with or without text hunks. Add replaces the whole file if it exists. Move may replace an existing destination and create missing parent directories. Read every existing file that will be changed or overwritten, including a Move destination. Prefix unchanged lines with a space, removals with -, and additions with +. Use @@ between hunks, or @@ followed by a context line to search after that anchor. Put hunks in original source order. Matching prefers exact lines, then ignores trailing whitespace, then leading/trailing whitespace, then common Unicode punctuation and space variants. Each tier selects the first matching span after the previous hunk, so include enough context to target the intended occurrence. A hunk with only + lines appends at EOF. *** End of File constrains a hunk to the actual tail. The first hunk may omit @@; bare blank context lines and whitespace around structural markers are accepted. Relative paths resolve in the selected Workspace. Existing files must be regular UTF-8 text and unchanged since your read. The whole patch is validated and authorized before any target changes. Duplicate/aliased or dependent paths, overlapping/out-of-order hunks, malformed documents, binary files, symlinks and stale reads are rejected. Updates preserve BOM, unchanged line endings and terminal-newline state. Add uses LF and a terminal newline unless empty. Sections commit in order with version checks. This is not a multi-file transaction: a failure or cancellation stops remaining work and does not roll back earlier effects. Move writes its destination before deleting its source; a failed source deletion can leave both files. Results identify each operation's path and committed, failed, not-started, unknown or unsaved state. Inspect partial/unresolved results and current files before issuing a new patch; never replay the whole patch to retry an uncertain operation.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -274,11 +274,12 @@ Return the bound BlueprintLoop for corrections. State unmet requirements, reprod
 
 Kind: `orchestration.task`
 
-Request independent final review after checking the complete Blueprint, user instructions and results. Summarize the outcome, key checks and limitations briefly; reference detailed reports. After success, end the turn without further tools or changes. Review results arrive in this session. Lattice execution stays within its current Step.
+Stop Blueprint execution by requesting independent review or pausing for user input. Only the bound execution session may use this tool. Use action "request_review" (the default) only after checking the complete Blueprint, user instructions and results. Summarize the outcome, key checks and limitations briefly; reference detailed reports. End the turn without further tools or changes; the independent verdict arrives in this session. Use action "pause" when an interactive execution cannot proceed without user authorization, credentials or a required decision. State the blocker and what the user must provide in summary. This preserves the Blueprint and progress without requesting review or claiming completion, and stops execution after the result is saved. Resume requires explicit user input or Continue. Merely saying that you are waiting, or a question timing out, does not pause execution or grant authorization. Unattended and delegated executions cannot pause for a user; report their blocker to their owning workflow instead. Lattice execution stays within its current Step.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `summary` | string | yes | Concise results, key checks, evidence references and remaining limitations. |
+| `action` | "request_review" \| "pause" |  | Request review (default), or pause an interactive execution until the user can resolve a blocker. |
+| `summary` | string | yes | Results and evidence for review, or the blocker and user action needed to resume. |
 
 ## boss_assign
 
@@ -599,16 +600,6 @@ Upload permission-reviewed workspace files to one uniquely matched file input th
 | `target` | BrowserLocatorSchema | yes |  |
 | `paths` | array | yes |  |
 
-## browser_view
-
-Kind: `browser.inspect`
-
-Control the Browser Side Workspace panel. Show or hide the Browser UI, switch focus to the browser page, or query the Side Workspace open state. This does not affect CDP or the running browser — only the frontend view.
-
-| Parameter | Type | Required | Description |
-| --- | --- | --- | --- |
-| `action` | "show" \| "hide" \| "focus" \| "status" | yes | show: open the Browser Side Workspace panel. hide: close the Side Workspace. focus: switch the Side Workspace to Browser. status: query current host connection state. |
-
 ## browser_wait
 
 Kind: `browser.inspect`
@@ -788,6 +779,16 @@ Kind: `orchestration.task`
 
 Submit exactly one semantic action for the current parent Lattice state. Valid state/action pairs are: submit_requirements in clarifying; submit_pathway in planning; submit_pathway_review in reviewing_pathway; submit_blueprint in blueprinting; submit_blueprint_review in reviewing_blueprint; and approve_execution in awaiting_execution. The strict action contracts are: submit_requirements uses goal, successCriteria, and optional constraints/nonGoals/assumptions; submit_pathway uses reason; submit_pathway_review uses reason; submit_blueprint uses blueprintID; submit_blueprint_review uses reason; approve_execution uses reason and only follows explicit user approval. Never mix fields from different actions. Result semantics are operational instructions. LATTICE_SUBMIT_INVALID_ARGUMENTS means no action was persisted: correct only the stated fields and retry the same current-state action once. LATTICE_ACTION_WRONG_STATE, LATTICE_RUN_NOT_ACTIVE, LATTICE_ACTION_CONFLICT, LATTICE_BLUEPRINT_REVIEW_STALE, or LATTICE_RUN_NOT_FOUND means no action was persisted and the result is not retryable: follow the stated current owner, do not bypass Lattice with other tools, and do not begin another state or future Pathway Step. LATTICE_BLUEPRINT_UNAVAILABLE is retryable only when the result explicitly says to repair the current Blueprint artifact and retry once. LATTICE_ACTION_QUEUED means the semantic intent is durable but state has not changed synchronously. LATTICE_ACTION_ALREADY_QUEUED means an exact retry matched the existing durable intent. After either successful result, end the assistant turn immediately; do not call tools, poll, resubmit, create next-state artifacts, or execute future work. Only the host controller validates the intent, advances state, and delivers the next responsibility after the turn ends.
 
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `action` | z.enum | yes |  |
+| `goal` | string |  |  |
+| `successCriteria` | array |  |  |
+| `constraints` | array |  |  |
+| `nonGoals` | array |  |  |
+| `assumptions` | array |  |  |
+| `reason` | string |  |  |
+| `blueprintID` | string |  |  |
 
 ## look_at
 
@@ -835,8 +836,8 @@ Edit an existing memory by ID. Replaces the title, content, `category`, `recallM
 | `memoryId` | string | yes | The memory ID to edit |
 | `memoryTitle` | string | yes | New title (10 words max) |
 | `memoryContent` | string | yes | New content to replace the existing memory |
-| `category` | categorySchema.describe | yes |  |
-| `recallMode` | recallModeSchema.describe | yes | Memory recall mode: always, contextual, or search_only |
+| `category` | z.enum | yes |  |
+| `recallMode` | z.enum | yes | Memory recall mode: always, contextual, or search_only |
 | `expectedUpdatedAt` | number |  | The numeric updatedAt returned by memory_get. Reject the edit if that revision changed; re-read on conflict. |
 
 ## memory_get
@@ -872,8 +873,8 @@ Persist a piece of knowledge as long-term memory. Provide a concise title, conte
 | --- | --- | --- | --- |
 | `memoryTitle` | string | yes | A concise title summarizing the memory (10 words max) |
 | `memoryContent` | string | yes | The memory content to persist |
-| `category` | categorySchema.describe | yes |  |
-| `recallMode` | recallModeSchema.describe | yes | Memory recall mode: always, contextual, or search_only |
+| `category` | z.enum | yes |  |
+| `recallMode` | z.enum | yes | Memory recall mode: always, contextual, or search_only |
 
 ## note_archive
 
@@ -1177,7 +1178,7 @@ Discover deferred groups and search-only tools without changing visibility, exec
 
 Kind: `orchestration.session_control`
 
-Control a target session remotely — inspect its state and perform actions as if you were the user in that session. The `target` parameter identifies which session to control: - A session ID (e.g. "ses_xxx") to target a specific session - A Holos contact/agent ID ## Actions ### `create` — Create a standalone primary session Creates a normal top-level session in the sidebar. `target` is not used. Optional parameters: - `title`: session title - `scopeID` or `directory`: where to create it; defaults to the current scope. If you need a valid `scopeID`, call `scope_list` first. If you already know the absolute project path, pass `directory` instead. - `workspace`: `{ "mode": "current" }`, `{ "mode": "existing", "target": "..." }`, or `{ "mode": "create", "name": "...", "baseRef": "current|fresh" }` - `agent`: per-session agent override for new user messages - `model`: per-session model override, `{ "providerID": "...", "modelID": "..." }` - `mode`: `interactive` or `unattended` - `controlProfile`: `guarded`, `autonomous`, or `full_access` - `initialMessage`: enqueue a first user message and wake the new session asynchronously ### `status` — Query session state Returns the session's current runtime status, pending questions, and pending permission requests. Use this before other actions to understand what the session needs. For example, before answering a question, call `status` first to see what questions are pending and what options are available. ### `compact` — Trigger compaction Forces the target session to compact its conversation history. Useful when a child session is approaching context limits. ### `abort` — Abort execution Stops any ongoing processing in the target session. Use when a delegated agent is stuck or doing the wrong thing. ### `worktree_enter` — Create, enter, or switch the target session's worktree Uses `worktreeTarget` as an existing worktree name/ID/branch/path when it matches; otherwise creates a new worktree using `worktreeTarget` as the name. Omit `worktreeTarget` to create a uniquely named worktree. Use `baseRef`, `baseRevision`, and `force` as needed. ### `worktree_leave` — Return the target session to the main checkout Use `cleanup: "keep"` or `cleanup: "remove_if_clean"` to control whether a clean managed worktree is removed after leaving. ### `set_agent` — Set the target session's agent override Requires `agent`. Future user messages without an explicit agent use this override. ### `set_model` — Set the target session's model override Requires `model: { "providerID": "...", "modelID": "..." }`. Future user messages without an explicit model use this override. ### `set_mode` — Set interactive vs unattended behavior Requires `mode: "interactive"` or `mode: "unattended"`. `modeSource` defaults to `session_control`. ### `set_control_profile` — Set the target session's permission control profile Requires `controlProfile`. This changes the target session's guarded/autonomous/full-access profile. ### `question_reply` — Answer a pending question Provide answers to a question that the target session's agent has asked. The `answers` format is an array of arrays of selected labels — one array per question, each containing the label(s) the user selected. For single-select questions, pass one label; for multiple-select, pass multiple. Use `status` first to discover pending question IDs and available options. ### `question_reject` — Dismiss a pending question Reject a question the target session's agent has asked. The agent will receive an error and can adjust its approach. ### `permission_reply` — Approve or deny a permission request Respond to a pending permission request in the target session. Use `reply: "once"` to approve this specific request, or `reply: "reject"` to deny it. When rejecting, you can optionally provide a `message` to guide the agent. Use `status` first to discover pending permission IDs. ## Typical workflow 1. To create a session in another project, call `scope_list` to discover available scope IDs, then call `session_control` with `action: "create"` and the chosen `scopeID`. For an existing session, call `action: "status"` first. 2. Use `set_agent`, `set_model`, `set_mode`, or worktree actions to adjust the target session. 3. Use `question_reply` or `permission_reply` when `status` reports pending user input.
+Control a target session remotely — inspect its state and perform actions as if you were the user in that session. The `target` parameter identifies which session to control: - A session ID (e.g. "ses_xxx") to target a specific session - A Holos contact/agent ID ## Actions Abort and pending-input replies work while the target session is running. Compaction and worktree actions require an idle target. ### `create` — Create a standalone primary session Creates a normal top-level session in the sidebar. `target` is not used. Optional parameters: - `title`: session title - `scopeID` or `directory`: where to create it; defaults to the current scope. If you need a valid `scopeID`, call `scope_list` first. If you already know the absolute project path, pass `directory` instead. - `workspace`: `{ "mode": "current" }`, `{ "mode": "existing", "target": "..." }`, or `{ "mode": "create", "name": "...", "baseRef": "current|fresh" }` - `agent`: per-session agent override for new user messages - `model`: per-session model override, `{ "providerID": "...", "modelID": "..." }` - `mode`: `interactive` or `unattended` - `controlProfile`: `guarded`, `autonomous`, or `full_access` - `initialMessage`: enqueue a first user message and wake the new session asynchronously ### `status` — Query session state Returns the session's current runtime status, pending questions, and pending permission requests. Use this before other actions to understand what the session needs. For example, before answering a question, call `status` first to see what questions are pending and what options are available. ### `compact` — Trigger compaction Forces the target session to compact its conversation history. Useful when a child session is approaching context limits. ### `abort` — Abort execution Stops any ongoing processing in the target session. Use when a delegated agent is stuck or doing the wrong thing. The target can be the calling session itself; this also interrupts the calling turn, so do not rely on a successful tool result or a follow-up response from it. ### `worktree_enter` — Create, enter, or switch the target session's worktree Uses `worktreeTarget` as an existing worktree name/ID/branch/path when it matches; otherwise creates a new worktree using `worktreeTarget` as the name. Omit `worktreeTarget` to create a uniquely named worktree. Use `baseRef`, `baseRevision`, and `force` as needed. ### `worktree_leave` — Return the target session to the main checkout Use `cleanup: "keep"` (default) to keep the worktree, or `cleanup: "remove_if_clean"` to permanently delete it after leaving when it has no uncommitted changes. Permanent deletion drops the registry entry and cannot be undone; use `worktree_archive` when the checkout may be needed again. ### `set_agent` — Set the target session's agent override Requires `agent`. Future user messages without an explicit agent use this override. ### `set_model` — Set the target session's model override Requires `model: { "providerID": "...", "modelID": "..." }`. Future user messages without an explicit model use this override. ### `set_mode` — Set interactive vs unattended behavior Requires `mode: "interactive"` or `mode: "unattended"`. `modeSource` defaults to `session_control`. ### `set_control_profile` — Set the target session's permission control profile Requires `controlProfile`. This changes the target session's guarded/autonomous/full-access profile. ### `question_reply` — Answer a pending question Provide answers to a question that the target session's agent has asked. The `answers` format is an array of arrays of selected labels — one array per question, each containing the label(s) the user selected. For single-select questions, pass one label; for multiple-select, pass multiple. Use `status` first to discover pending question IDs and available options. ### `question_reject` — Dismiss a pending question Reject a question the target session's agent has asked. The agent will receive an error and can adjust its approach. ### `permission_reply` — Approve or deny a permission request Respond to a pending permission request in the target session. Use `reply: "once"` to approve this specific request, or `reply: "reject"` to deny it. When rejecting, you can optionally provide a `message` to guide the agent. Use `status` first to discover pending permission IDs. ## Typical workflow 1. To create a session in another project, call `scope_list` to discover available scope IDs, then call `session_control` with `action: "create"` and the chosen `scopeID`. For an existing session, call `action: "status"` first. 2. Use `set_agent`, `set_model`, `set_mode`, or worktree actions to adjust the target session. 3. Use `question_reply` or `permission_reply` when `status` reports pending user input.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1370,7 +1371,7 @@ Read a file through the anchored coding harness. Use this instead of `read` when
 
 Kind: `code.analyze`
 
-Load an image file from the selected Workspace into the current model context for direct visual inspection. Use this when the active model supports the image's format and you need to inspect it yourself, such as a generated plot, screenshot, diagram, rendered page, or visual artifact. The tool does not analyze the image with a separate model; it attaches the image so the current model can see it on the next model step. Use look_at instead when view_image is unavailable or the active model does not support the image's format. Inspection evidence appears in the process; use the returned resource reference in your answer when the image is part of the result.
+Load an image file from the selected Workspace into the current model context for direct visual inspection. Use this when the active model supports the image's format and you need to inspect it yourself, such as a generated plot, screenshot, diagram, rendered page, or visual artifact. The tool does not analyze the image with a separate model; it attaches the image so the current model can see it on the next model step. Use look_at instead when view_image is unavailable or the active model does not support the image's format.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1388,11 +1389,23 @@ Kind: `search.web`
 | `format` | "text" \| "markdown" \| "html" |  | The format to return the content in (text, markdown, or html). Defaults to markdown. |
 | `timeoutSeconds` | number |  | Optional timeout in seconds (max 120); defaults to 30. |
 
+## workbench_view
+
+Kind: `platform.presentation`
+
+Show an existing note, Workspace file, Browser page or immutable asset in a frontend actively viewing this Session; hide a returned viewId or inspect views. This only presents existing resources: it does not create resources, navigate Browser pages or perform arbitrary UI actions. With multiple eligible frontends, choose a returned clientId. Applied means the frontend confirmed presentation, not that loading content is ready. Waits 30 seconds for a receipt by default; timeout, disconnection or cancellation after dispatch may leave the effect unknown. Use status with the returned requestId to read the retained runtime receipt without replay. Reconnecting and conversation history never replay commands.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `input` | union | yes |  |
+| `clientId` | string |  | An eligible frontend ID returned by status when multiple frontends show this session. |
+| `timeoutSeconds` | number |  | Seconds to wait for a frontend receipt. A missing receipt is unknown, not success. |
+
 ## worktree_archive
 
 Kind: `platform.config`
 
-Archive a finished Synergy-managed git worktree. Use when isolated work is complete, including from the running owner turn, or to reclaim another idle worktree. Optional target accepts a name, ID, branch or path; omitted target selects the caller's current worktree. The caller returns to its original checkout without stopping or archiving the conversation. Idle sessions are rebound before safe removal. Dirty or ignored files, local-only or unverifiable commits, locks and active users keep the checkout; there is no force option. Reports archived/noop/denied, restored checkout and whether cleanup actually happened with its reason. Keeps the branch; retained checkouts can be re-entered with worktree_enter. Removed checkouts have no automatic snapshot restore. Use worktree_leave to leave without requesting reclamation.
+Archive a finished Synergy-managed git worktree. Use when isolated work is complete, including from the running owner turn, or to reclaim another idle worktree. Optional target accepts a name, ID, branch or path; omitted target selects the caller's current worktree. The caller returns to its original checkout without stopping or archiving the conversation. Other sessions retain their Workspace identity and restore the checkout when execution resumes. Dirty or ignored files, local-only or unverifiable commits, locks and active users keep the checkout; there is no force option. Reports archived/noop/denied, restored checkout and whether cleanup actually happened with its reason. Keeps the branch; retained checkouts can be re-entered with worktree_enter. Released clean checkouts retain a pinned Git recovery receipt; worktree_enter and session execution restore them on demand. Use worktree_leave when you only need to return to the original checkout and keep the worktree.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1417,11 +1430,11 @@ Create or enter a git worktree for the current session.
 
 Kind: `platform.config`
 
-Leave the current git worktree and return to the main checkout. Unbinds the session from the worktree,
+Leave the current git worktree and return to the main checkout. Unbinds the session from the worktree and
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `cleanup` | "keep" \| "remove_if_clean" |  | Whether to remove the worktree after leaving. 'remove_if_clean' only removes when no uncommitted changes exist. |
+| `cleanup` | "keep" \| "remove_if_clean" |  | Whether to destroy the worktree after leaving. 'keep' (default) leaves it in place. 'remove_if_clean' permanently deletes it when it has no uncommitted changes: the registry entry is removed, the branch is deleted when its content is already on the target branch, and worktree_enter cannot restore it. Use worktree_archive instead when the checkout may be needed again. |
 | `reason` | string |  | Optional short note about why the session is leaving the worktree |
 
 ## worktree_list

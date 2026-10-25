@@ -38,15 +38,19 @@
     "test": "bun test test/*.test.ts"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE.codex",
+    "NOTICE"
   ],
   "dependencies": {
+    "jsonc-parser": "3.3.1",
     "marked": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@types/yargs": "17.0.33",
+    "@types/node": "catalog:",
+    "@types/yargs": "17.0.35",
     "typescript": "catalog:"
   }
 }

@@ -34,12 +34,30 @@ class FakeResizeObserver {
   }
 }
 
+class FakeMutationObserver {
+  static instances: FakeMutationObserver[] = []
+  readonly targets = new Set<unknown>()
+  constructor(readonly dispatch: () => void) {
+    FakeMutationObserver.instances.push(this)
+  }
+  observe(element: unknown) {
+    this.targets.add(element)
+  }
+  disconnect() {
+    this.targets.clear()
+  }
+  fire(element: unknown) {
+    if (this.targets.has(element)) this.dispatch()
+  }
+}
+
 function createScrollHarness() {
   const originalRequest = globalThis.requestAnimationFrame
   const originalCancel = globalThis.cancelAnimationFrame
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window")
   const originalElement = Object.getOwnPropertyDescriptor(globalThis, "Element")
   const originalResizeObserver = (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+  const originalMutationObserver = (globalThis as { MutationObserver?: unknown }).MutationObserver
   const frames = new Map<number, FrameCallback>()
   let nextFrame = 0
 
@@ -49,8 +67,8 @@ function createScrollHarness() {
   }) as typeof requestAnimationFrame
   globalThis.cancelAnimationFrame = ((id: number) => frames.delete(id)) as typeof cancelAnimationFrame
   ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver as unknown as
-    | typeof ResizeObserver
-    | undefined
+    typeof ResizeObserver | undefined
+  ;(globalThis as { MutationObserver?: unknown }).MutationObserver = FakeMutationObserver
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     writable: true,
@@ -65,6 +83,7 @@ function createScrollHarness() {
   Object.defineProperty(globalThis, "Element", { configurable: true, writable: true, value: Target })
 
   FakeResizeObserver.instances = []
+  FakeMutationObserver.instances = []
 
   const flushFrames = () => {
     while (frames.size > 0) {
@@ -117,6 +136,7 @@ function createScrollHarness() {
   }
 
   const lastObserver = () => FakeResizeObserver.instances.at(-1)
+  const lastMutationObserver = () => FakeMutationObserver.instances.at(-1)
 
   const restore = () => {
     globalThis.requestAnimationFrame = originalRequest
@@ -126,7 +146,9 @@ function createScrollHarness() {
     if (originalElement) Object.defineProperty(globalThis, "Element", originalElement)
     else Reflect.deleteProperty(globalThis, "Element")
     ;(globalThis as { ResizeObserver?: unknown }).ResizeObserver = originalResizeObserver
+    ;(globalThis as { MutationObserver?: unknown }).MutationObserver = originalMutationObserver
     FakeResizeObserver.instances = []
+    FakeMutationObserver.instances = []
   }
 
   const key = (shiftKey = false, target?: string) => {
@@ -138,10 +160,66 @@ function createScrollHarness() {
     })
     return event
   }
-  return { flushFrames, tick, makeScroller, lastObserver, key, restore }
+  return { flushFrames, tick, makeScroller, lastObserver, lastMutationObserver, key, restore }
 }
 
 describe("createAutoScroll", () => {
+  for (const revoke of ["remove", "replace"] as const) {
+    test(`${revoke} of the motion target settles an in-flight follow without waiting for resize or losing follow intent`, () => {
+      const harness = createScrollHarness()
+      const style = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle")
+      Object.defineProperty(globalThis, "getComputedStyle", {
+        configurable: true,
+        value: () => ({ getPropertyValue: () => "" }),
+      })
+      const animations: { cancelled: boolean }[] = []
+      const target = () =>
+        ({
+          animate() {
+            const state = { cancelled: false }
+            animations.push(state)
+            return {
+              onfinish: null,
+              cancel: () => {
+                state.cancelled = true
+              },
+            }
+          },
+        }) as unknown as HTMLElement
+      let dispose = () => {}
+      try {
+        const element = harness.makeScroller()
+        const first = target()
+        const owner = createRoot((cleanup) => {
+          dispose = cleanup
+          const [motionTarget, setTarget] = createSignal<HTMLElement | undefined>(first)
+          return { autoScroll: createAutoScroll({ working: () => true, motionTarget }), setTarget }
+        })
+        owner.autoScroll.scrollRef(element)
+        owner.autoScroll.forceScrollToBottom({ untilInteraction: true })
+        harness.flushFrames()
+        element.scrollHeight += 32
+        harness.lastObserver()!.fire(element)
+        expect(animations).toHaveLength(1)
+        const before = element.scrollTop
+        owner.setTarget(revoke === "remove" ? undefined : target())
+        expect(animations[0].cancelled).toBe(true)
+        expect(element.scrollTop).toBe(before)
+        expect(owner.autoScroll.userScrolled()).toBe(false)
+        owner.setTarget(first)
+        expect(animations).toHaveLength(1)
+        element.scrollHeight += 32
+        harness.lastObserver()!.fire(element)
+        expect(animations).toHaveLength(2)
+      } finally {
+        dispose()
+        harness.restore()
+        if (style) Object.defineProperty(globalThis, "getComputedStyle", style)
+        else Reflect.deleteProperty(globalThis, "getComputedStyle")
+      }
+    })
+  }
+
   test("explicit history navigation releases the old reading anchor until native reading resumes", async () => {
     const harness = createScrollHarness()
     let dispose = () => {}
@@ -504,9 +582,9 @@ describe("createAutoScroll", () => {
     }
   })
 
-  test.each([false, true])(
-    "native movement before scroll delivery survives resize (prior compensation: %s)",
-    async (compensate) => {
+  test.each([false, true].flatMap((compensate) => [false, true].map((beforeWheel) => ({ compensate, beforeWheel }))))(
+    "native movement before scroll delivery survives resize (%j)",
+    async ({ compensate, beforeWheel }) => {
       const harness = createScrollHarness()
       let dispose = () => {}
       try {
@@ -535,7 +613,7 @@ describe("createAutoScroll", () => {
         autoScroll.handleInteraction()
         const wheel = new Event("wheel")
         Object.defineProperty(wheel, "deltaY", { value: -100 })
-        element.dispatchEvent(wheel)
+        if (!beforeWheel) element.dispatchEvent(wheel)
         if (compensate) {
           contentOffset += 30
           element.scrollHeight += 30
@@ -545,6 +623,7 @@ describe("createAutoScroll", () => {
         }
         const readingTop = compensate ? 30 : 0
         element.scrollTop = readingTop
+        if (beforeWheel) element.dispatchEvent(wheel)
         element.scrollHeight += 100
         harness.lastObserver()!.fire(element)
         expect(element.scrollTop).toBe(readingTop)
@@ -1205,28 +1284,34 @@ test("paused retained view ignores resize and scroll work without losing reading
     await harness.tick()
     harness.lastObserver()?.fire(reading)
     expect(restores).toBe(1)
+    harness.lastMutationObserver()?.fire(reading)
+    expect(restores).toBe(2)
     setEnabled(false)
     await harness.tick()
     const before = measures
     element.scrollHeight = 0
     harness.lastObserver()?.fire(element)
     harness.lastObserver()?.fire(reading)
+    harness.lastMutationObserver()?.fire(reading)
     auto.forceScrollToBottom()
     harness.flushFrames()
     expect(element.scrollTop).toBe(240)
     expect(measures).toBe(before)
-    expect(restores).toBe(1)
+    expect(restores).toBe(2)
     expect(auto.userScrolled()).toBe(true)
     element.scrollHeight = 1000
     setEnabled(true)
     await harness.tick()
     harness.flushFrames()
     harness.lastObserver()?.fire(reading)
-    expect(restores).toBe(2)
+    expect(restores).toBe(3)
+    harness.lastMutationObserver()?.fire(reading)
+    expect(restores).toBe(4)
     expect(auto.userScrolled()).toBe(true)
     expect(element.scrollTop).toBe(240)
     dispose()
     expect(harness.lastObserver()?.targets.size).toBe(0)
+    expect(harness.lastMutationObserver()?.targets.size).toBe(0)
   } finally {
     dispose()
     harness.restore()

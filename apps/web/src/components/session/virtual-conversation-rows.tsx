@@ -74,7 +74,6 @@ type ProcessControls = {
   ) => { activity?: import("@ericsanchezok/synergy-sdk").SessionActivity; failed: boolean } | undefined
   executionFor?: (rootID: string) => TurnExecutionState | undefined
   connected?: () => boolean
-  onRestoreChanges?: (messageID: string) => void
   onRowReady?: (owner: symbol, ready: boolean | undefined) => void
 }
 
@@ -87,6 +86,8 @@ export function VirtualConversationRows(
   },
 ) {
   const active = useViewActivity()
+  const motionReady = useConversationMotionReady()
+  const resumed = createMemo((previous) => previous || !active(), false)
   const props = input.context
   const content = props.content!
   const { view } = useData()
@@ -313,6 +314,30 @@ export function VirtualConversationRows(
         locatedIndex(),
         keys().indexOf(readingOwner() ?? ""),
         keys().indexOf(outerReadingOwner() ?? ""),
+        ...(active() &&
+        resumed() &&
+        !motionReady() &&
+        props.autoScroll &&
+        props.historyMode() === "latest" &&
+        !props.scrolledUp() &&
+        !readingOwner() &&
+        !located()
+          ? [
+              rows().findLastIndex(
+                (row) => !row.exiting && row.kind === "activity" && row.activity.active && row.activity.open,
+              ),
+              // Completion can remove the active process before Virtua measures the returned tail.
+              rows().findLastIndex((row) => !row.exiting && row.kind !== "load"),
+              // A retained footer cannot establish readiness for its preceding answer body.
+              rows().findLastIndex(
+                (row) =>
+                  !row.exiting &&
+                  row.kind === "body" &&
+                  row.message.role === "assistant" &&
+                  row.root.id === rows().at(-1)?.root.id,
+              ),
+            ]
+          : []),
       ]),
     ].filter((index) => index >= 0),
   )
@@ -538,6 +563,15 @@ export function VirtualConversationRows(
               ref={layout.ref}
               data={keys()}
               itemKey={(key) => key}
+              observeContent={(key) => {
+                const row = byKey().get(key)
+                if (!active() || !row || row.exiting) return false
+                if (row.kind === "activity") return "sync"
+                if (row.kind !== "body") return false
+                return props.historyMode() === "history" || (row.message.role === "assistant" && props.scrolledUp())
+                  ? "sync"
+                  : true
+              }}
               shift={rowLayout().shift}
               scrollRef={input.scrollRef}
               startMargin={margin()}
@@ -575,7 +609,6 @@ export function VirtualConversationRows(
                     takeUserArrival={input.takeUserArrival}
                     executionFor={input.executionFor}
                     connected={input.connected}
-                    onRestoreChanges={input.onRestoreChanges}
                     onRowReady={onRowReady}
                     onReading={(key, reading) => {
                       setReadingOwner((previous) => (reading ? key : previous === key ? undefined : previous))
@@ -625,7 +658,8 @@ function ConversationDisplayRow(
     visible: () => !!row().activity?.open,
     animate: () => manualDisclosure || motionReady(),
     appear: () => manualDisclosure,
-    resize: true,
+    resize: false,
+    content: true,
     onHidden: () => setActivityMounted(false),
     onSettled: () => {
       manualDisclosure = false
@@ -639,7 +673,8 @@ function ConversationDisplayRow(
     visible: () => !row().exiting,
     animate: () => !!row().motion || (motionReady() && !props.scrolledUp()),
     appear: () => !!entrance && row().motion === entrance,
-    resize: () => !!row().motion || row().kind !== "activity",
+    // Shrinking each virtual row during manual disclosure admits offscreen bodies and corrupts placement.
+    resize: () => !row().motion && row().kind !== "activity",
     onHidden: () => input.onExit(row().key),
     onSettled: () => input.onMotionReleased?.(row().motion),
   })
@@ -1013,7 +1048,6 @@ function ConversationDisplayRow(
                     }
                     rollbackActive={props.rollbackActive}
                     onReviewChanges={props.onReviewChanges}
-                    onRestoreChanges={input.onRestoreChanges}
                     onForkMessage={props.onForkMessage}
                     executionSummary={
                       (row().kind === "footer" || row().kind === "process") && execution.available()
@@ -1089,7 +1123,6 @@ function ConversationDisplayRow(
                   submissionFor={input.submissionFor}
                   executionFor={input.executionFor}
                   connected={input.connected}
-                  onRestoreChanges={input.onRestoreChanges}
                   onRowReady={input.onRowReady}
                 />
               </div>
@@ -1122,7 +1155,7 @@ function ConversationActivityStatus(
     question: props.lastUserMessage()?.id === row().root.id && view.questionsFor(props.sessionID).length > 0,
     connected: input.connected?.(),
   })
-  const active = () => row().activity?.active && (sessionStatus()?.type === "busy" || sessionStatus()?.type === "retry")
+  const active = () => row().activity?.active && sessionStatus()?.type === "busy"
   return (
     <ActivityBatchStatus
       label={active() ? sessionActivityLabel(sessionStatus(), i18n(), activityContext()) : undefined}
@@ -1140,12 +1173,21 @@ function ConversationActivityBody(
     onReadingInteraction?: (key: string) => void
   },
 ) {
+  const active = useViewActivity()
   const [scroll, setScroll] = createSignal<HTMLDivElement>()
   const [width, setWidth] = createSignal(0)
   const [handle, setHandle] = createSignal<VirtualizerHandle>()
   const [retained, setRetained] = createSignal<number[]>([], { equals: sameItems })
   const entries = () => input.row().activity?.entries ?? []
-  const keys = createMemo(() => entries().map((entry) => entry.key))
+  const entryLayout = createMemo<{ keys: string[]; shift: boolean }>((previous) => {
+    const keys = entries().map((entry) => entry.key)
+    const added = keys.length - (previous?.keys.length ?? 0)
+    return {
+      keys,
+      shift: added > 0 && !!previous?.keys.length && previous.keys.every((key, index) => keys[added + index] === key),
+    }
+  })
+  const keys = () => entryLayout().keys
   const estimatedSize = createMemo(() => {
     const rows = entries()
     return rows.length ? rows.reduce((total, row) => total + estimateConversationRowSize(row), 0) / rows.length : 28
@@ -1185,6 +1227,11 @@ function ConversationActivityBody(
   const captureAnchor = (target?: Element) => {
     if (!viewport) return
     anchor = captureProcessReadingAnchor(viewport, target)
+    const virtual = handle()
+    if (!target && anchor && virtual) {
+      const index = keys().indexOf(anchor.key)
+      if (index > 0 && virtual.getItemOffset(index) > viewport.scrollTop + 1) anchor = undefined
+    }
   }
   const restoreAnchor = (saved: ProcessReadingAnchor) => {
     anchor = saved
@@ -1211,10 +1258,7 @@ function ConversationActivityBody(
       )
       // Virtua retries imperative targets on later measurements; aligned anchors must not leave a stale request.
       if (Math.abs(viewport.scrollTop - legalOffset) < 0.5) return true
-      virtual.scrollToIndex(targetIndex, {
-        align: "start",
-        offset,
-      })
+      virtual.scrollToIndex(targetIndex, { align: "start", offset })
       return true
     }
     if (align()) return measured
@@ -1329,7 +1373,11 @@ function ConversationActivityBody(
           ref={layout.ref}
           data={keys()}
           itemKey={(key) => key}
+          observeContent={() =>
+            active() && (input.context.historyMode() === "history" || input.context.scrolledUp()) && "sync"
+          }
           scrollRef={scroll()}
+          shift={entryLayout().shift}
           overscan={2}
           itemSize={estimatedSize()}
           keepMounted={retained()}
@@ -1347,7 +1395,6 @@ function ConversationActivityBody(
                 submissionFor={input.submissionFor}
                 executionFor={input.executionFor}
                 connected={input.connected}
-                onRestoreChanges={input.onRestoreChanges}
                 onRowReady={input.onRowReady}
               />
             )

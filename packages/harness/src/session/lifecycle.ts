@@ -3,6 +3,7 @@ import z from "zod"
 import { Log } from "../util/log"
 import { SessionInteraction } from "./interaction"
 import type { Info, PausedInfo, PausedReason } from "./types"
+import { Storage } from "../storage/storage"
 
 export namespace SessionLifecycle {
   const log = Log.create({ service: "session.lifecycle" })
@@ -36,7 +37,10 @@ export namespace SessionLifecycle {
    */
   export async function pause(input: PauseInput): Promise<boolean> {
     const { Session } = await import(".")
-    const session = await Session.get(input.sessionID).catch(() => undefined)
+    const session = await Session.get(input.sessionID).catch((error) => {
+      if (error instanceof Storage.NotFoundError) return undefined
+      throw error
+    })
     if (!latchable(session)) return false
     // First pause wins: a later reason describes the same stoppage, so
     // rewriting would churn `since` and lose the original cause.
@@ -45,7 +49,7 @@ export namespace SessionLifecycle {
     const paused: PausedInfo = {
       reason: input.reason,
       ...(input.description ? { description: input.description } : {}),
-      since: Date.now(),
+      since: Math.max(Date.now(), (session?.resume?.pausedSince ?? 0) + 1),
     }
     let changed = false
     await Session.update(
@@ -68,24 +72,94 @@ export namespace SessionLifecycle {
   }
 
   /**
-   * Clear the latch because the user took the session back: continuing it,
-   * abandoning it, or sending new input. Returns whether a latch was present.
+   * Clear the latch without touching the stopping turn or the rollout run.
+   *
+   * This is the low-level write, not the take-back entry point: a caller that
+   * resumes work must use `startNewTask`, `resume` or `SessionResume.request`, which drain the stopping
+   * turn first and settle the interrupted run. Use this directly only where the
+   * caller already owns that settlement — a domain releasing a pause it wrote
+   * itself, or abandoning work that is about to be cancelled anyway.
+   *
+   * Returns whether a latch was present.
    */
   export async function clear(sessionID: string): Promise<boolean> {
     const { Session } = await import(".")
-    const session = await Session.get(sessionID).catch(() => undefined)
+    const session = await Session.get(sessionID).catch((error) => {
+      if (error instanceof Storage.NotFoundError) return undefined
+      throw error
+    })
     if (!session?.paused) return false
-    await Session.update(sessionID, (draft) => {
+    const updated = await Session.update(sessionID, (draft) => {
       draft.paused = undefined
     })
+    const working = await import("./working")
+    const { SessionManager } = await import("./manager")
+    const status = await working.resolve(sessionID, updated)
+    await SessionManager.publishStatusOnly(sessionID, status ? working.toStatus(status) : { type: "idle" })
     log.info("session pause cleared", { sessionID })
     return true
+  }
+
+  /**
+   * The two ways a user takes a paused session back.
+   *
+   * Both start by draining the stopping turn, because clearing the latch while
+   * that turn still holds its lease would let its next iteration observe "not
+   * paused" and continue the very work the user stopped. They differ only in
+   * what happens to the interrupted rollout run, and that difference is the
+   * caller's decision, not an implementation detail: `resume` keeps appending
+   * to that run, while `startNewTask` deliberately leaves it closed because the
+   * new task root owns a fresh run.
+   */
+  export async function startNewTask(sessionID: string): Promise<boolean> {
+    const { SessionManager } = await import("./manager")
+    const { Session } = await import(".")
+    const session = await Session.get(sessionID).catch((error) => {
+      if (error instanceof Storage.NotFoundError) return undefined
+      throw error
+    })
+    if (!session?.paused) return false
+    await SessionManager.waitForIdle(sessionID)
+    if (session.resume?.state === "queued") {
+      const { SessionInbox } = await import("./inbox")
+      await SessionInbox.remove({ sessionID, itemID: session.resume.itemID })
+    }
+    return clear(sessionID)
+  }
+
+  /**
+   * Resume the interrupted task: drain the stopping turn, reopen its rollout
+   * run, then clear the latch.
+   *
+   * Steering input uses this settlement before scheduling its saved Inbox item.
+   * Explicit Continue additionally admits a recovery item in `SessionResume`.
+   * Clearing the latch alone leaves a closed run unable to accept new evidence.
+   */
+  export async function resume(sessionID: string): Promise<boolean> {
+    const { Session } = await import(".")
+    const { SessionManager } = await import("./manager")
+    const session = await Session.get(sessionID).catch((error) => {
+      if (error instanceof Storage.NotFoundError) return undefined
+      throw error
+    })
+    if (!session?.paused) return false
+    await SessionManager.waitForIdle(sessionID)
+    const { SessionHistory } = await import("./history")
+    const { SessionInbox } = await import("./inbox")
+    const { RolloutLedger } = await import("./rollout/ledger")
+    const { RolloutLifecycle } = await import("./rollout/lifecycle")
+    const rolledBack = (await SessionHistory.storedInfo(sessionID))?.rollback?.canUnrollback === true
+    if (!rolledBack && !SessionManager.isRunning(sessionID)) {
+      const runID = await SessionInbox.latestRootID(sessionID)
+      if (runID) await RolloutLedger.resumeRun(RolloutLifecycle.owner(session), runID)
+    }
+    return clear(sessionID)
   }
 
   /** The latch as stored, or undefined when the session is not paused. */
   export async function snapshot(sessionID: string): Promise<PausedInfo | undefined> {
     const { SessionManager } = await import("./manager")
-    const session = await SessionManager.getSession(sessionID).catch(() => undefined)
+    const session = await SessionManager.getSession(sessionID)
     return session?.paused
   }
 

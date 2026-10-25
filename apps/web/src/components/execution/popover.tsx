@@ -9,6 +9,7 @@ import { getSemanticIcon } from "@ericsanchezok/synergy-ui/semantic-icon"
 import { useExecution } from "@/context/execution"
 import { useSDK } from "@/context/sdk"
 import { E } from "./i18n"
+import { ExecutionPreparation } from "./preparation"
 import { CompactExecutionOverview, TaskStatusIcon } from "./compact-overview"
 import { compactTasks, compactTaskStatus, cancellableTask, type TaskDetailsTask } from "./task-details-model"
 import "./execution.css"
@@ -62,7 +63,7 @@ export function TaskDetailsPopover(props: {
   const tasks = createMemo(() => compactTasks(execution.state.summary?.tasks ?? []))
   const showFull = (nodeID?: string) => {
     toggle(false)
-    void execution.open(undefined, nodeID)
+    void execution.openTrajectory(undefined, nodeID)
   }
   const cancel = async (task: TaskDetailsTask) => {
     if (!cancellableTask(task) || !task.cortex || pending().has(task.sessionID)) return
@@ -106,7 +107,7 @@ export function TaskDetailsPopover(props: {
             aria-expanded={open()}
             data-state={execution.state.summary?.status}
           >
-            <Icon name={getSemanticIcon("session.taskDetails")} size="small" />
+            <Icon name={getSemanticIcon("session.context")} size="small" />
             <Show when={props.inboxCount}>
               <span class="execution-trigger-count">{props.inboxCount}</span>
             </Show>
@@ -159,19 +160,14 @@ export function TaskDetailsPopover(props: {
             </Popover>
           </div>
           <Show when={execution.available()}>
-            <Show
-              when={execution.state.summary}
-              fallback={
-                <div class="execution-feedback" role="status">
-                  <span>{_(execution.state.error ? E.error : E.loading)}</span>
-                  <Show when={execution.state.error}>
-                    <button type="button" onClick={() => void execution.refresh()}>
-                      {_(E.retry)}
-                    </button>
-                  </Show>
-                </div>
-              }
-            >
+            <ExecutionPreparation
+              loading={execution.state.loading || !execution.state.summary}
+              error={execution.state.error}
+              progress={execution.state.progress}
+              retained={!!execution.state.summary}
+              retry={() => void execution.refresh()}
+            />
+            <Show when={execution.state.summary}>
               {(summary) => <CompactExecutionOverview summary={summary()} now={now()} />}
             </Show>
           </Show>

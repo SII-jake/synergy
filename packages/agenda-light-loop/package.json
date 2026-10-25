@@ -7,10 +7,11 @@
   "exports": {
     "./component": "./src/component.ts",
     "./register": "./src/register.ts",
-    "./worker": "./src/worker.ts"
+    "./worker": "./src/worker.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/agenda-light-loop",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -27,7 +28,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "7.0.0-dev.20251207.1",
     "typescript": "catalog:"
   },
   "synergy": {
@@ -48,6 +48,10 @@
     "packages": {
       "@ericsanchezok/synergy-agenda": "1.1.26",
       "@ericsanchezok/synergy-light-loop": "1.1.26"
+    },
+    "features": {
+      "kind": "bridge",
+      "definitions": []
     }
   }
 }

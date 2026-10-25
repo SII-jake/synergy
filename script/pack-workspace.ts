@@ -5,6 +5,7 @@ import path from "node:path"
 import { workspaces, workspaceGraph } from "./workspace-dependencies"
 import { buildWorkspace } from "./build-workspace"
 import { createPublishablePackageJson, readCatalog } from "./release/shared/package-manifest"
+import { ComponentFeatures } from "../packages/util/src/features"
 
 import { nativeDependencies, packNativeWorkspace } from "./release/shared/native-package"
 import type { SandboxRuntimeTarget } from "./release/shared/build/sandbox-assets"
@@ -22,6 +23,7 @@ export const runtimePackages = new Set(
     "computer-runtime",
     "library",
     "note",
+    "digital-twin",
     "workflows",
     "connections",
     "agenda",
@@ -98,6 +100,10 @@ export async function packWorkspace(
     for (const dependency of graph[name] ?? []) await pack(dependency)
     const sourceDirectory = path.join(root, pkg.directory)
     const original = await Bun.file(path.join(sourceDirectory, "package.json")).json()
+    if (original.synergy?.kind === "component")
+      original.synergy.features = ComponentFeatures.parse(
+        (await import(path.join(sourceDirectory, "src/features.ts"))).componentFeatures,
+      )
     const version = options.version ?? original.version
     const isRuntime = runtimePackages.has(pkg.directory)
     const nested = ["packages/cli", "packages/presets"].includes(pkg.directory)
@@ -142,7 +148,7 @@ export async function packWorkspace(
           files: ["src", nested ? "dist/modules" : "dist", "README.md", "AGENTS.md"],
           // Provenance: https://github.com/oven-sh/bun/issues/36223
           // Local adaptation: require the verified stable runtime whose server-side WebSocket close drains on shutdown.
-          engines: { bun: ">=1.4.2" },
+          engines: { bun: ">=1.4.3" },
         }
         if (["packages/harness", "packages/local-runtime"].includes(pkg.directory))
           manifest.optionalDependencies = {

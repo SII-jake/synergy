@@ -23,6 +23,12 @@ describe("status bar runtime state", () => {
     const i18n = mockI18n()
     const status: SessionStatus = {
       type: "retry",
+      rootID: "retry-root",
+      messageID: "retry-message",
+      phase: "waiting",
+      error: "rate limited",
+      startedAt: 0,
+      canRetry: true,
       attempt: 3,
       message: "Provider rate limit exceeded",
       next: Date.now() + 10_000,
@@ -42,6 +48,12 @@ describe("status bar runtime state", () => {
     const i18n = mockI18n()
     const status: SessionStatus = {
       type: "retry",
+      rootID: "retry-root",
+      messageID: "retry-message",
+      phase: "waiting",
+      error: "rate limited",
+      startedAt: 0,
+      canRetry: true,
       attempt: 1,
       message: "Provider unavailable",
       next: Date.now() + 10_000,
@@ -53,6 +65,30 @@ describe("status bar runtime state", () => {
     expect(state.tone).toBe("danger")
     expect(state.tooltip).toBe("Runtime: waiting")
     expect(state.copyText).toBeUndefined()
+  })
+
+  test("reports a healthy retry wait without the danger tone", () => {
+    const i18n = mockI18n()
+    const retry = (phase: Extract<SessionStatus, { type: "retry" }>["phase"]): SessionStatus => ({
+      type: "retry",
+      rootID: "retry-root",
+      messageID: "retry-message",
+      phase,
+      error: "rate limited",
+      startedAt: 0,
+      canRetry: true,
+      attempt: 1,
+      message: "Provider unavailable",
+    })
+
+    // Only local backoff is a failure with a deadline to count down, so the two
+    // waits that own nothing must not paint the page as an incident.
+    for (const phase of ["waiting_provider", "connecting"] as const) {
+      const state = resolveRuntimeIconState(retry(phase), false, i18n)
+      expect(state.tone).toBe("base")
+      expect(state.pulse).toBe(true)
+      expect(state.icon).toBe(getSemanticIcon("session.running"))
+    }
   })
 
   test("keeps busy and idle runtime states unchanged", () => {
@@ -174,7 +210,18 @@ describe("status bar runtime state", () => {
       undefined,
       { type: "idle" },
       { type: "busy", description: "running tool" },
-      { type: "retry", attempt: 2, message: "Provider unavailable", next: 1_000 },
+      {
+        type: "retry",
+        rootID: "retry-root",
+        messageID: "retry-message",
+        phase: "waiting",
+        error: "rate limited",
+        startedAt: 0,
+        canRetry: true,
+        attempt: 2,
+        message: "Provider unavailable",
+        next: 1_000,
+      },
       { type: "paused", reason: "interrupted", description: "Stopped mid-work", since: 1 },
     ]
 

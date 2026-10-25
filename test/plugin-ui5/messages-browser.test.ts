@@ -5,7 +5,7 @@ import { startPluginPreview, approvePreviewPlugins, openPluginPreviewPage } from
 import { createFixtureProject, writeMinimalPlugin, minimalPluginSource } from "../../packages/plugin-kit/test/fixtures"
 import { buildPluginProject } from "../../packages/plugin-kit/src/commands/build"
 import { importPreviewConversation } from "./session-fixture"
-import type { SessionTimelinePage } from "../../packages/sdk/js/src/client"
+import type { Event, SessionTimelinePage } from "../../packages/sdk/js/src/client"
 
 const require = createRequire(path.resolve(import.meta.dir, "../../apps/web/package.json"))
 const { chromium } = await import(require.resolve("playwright"))
@@ -432,6 +432,7 @@ describe("production conversation history", () => {
       const warmExecution = Promise.withResolvers<void>()
       let warming = false
       let bodyReads = 0
+      let projectedBodies = 0
       let diagnostics: { errors: Error[]; dispose(): unknown } | undefined
       type Frame = {
         phase: "cold" | "last-held" | "released" | "warm"
@@ -448,13 +449,40 @@ describe("production conversation history", () => {
         footerKey: string | undefined
         footerState: string | undefined
         geometry: number[] | undefined
+        scrollRange: number[] | undefined
         stationary: boolean
         sameViewport: boolean
       }
       type Probe = { frames: Frame[]; phase: Frame["phase"]; retainedViewport?: Element; stopped: boolean }
       try {
         const page = await browser.newPage({ viewport: { width: 960, height: 900 }, reducedMotion: "no-preference" })
+        const cdp = await page.context().newCDPSession(page)
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
         page.setDefaultTimeout(20000)
+        await page.routeWebSocket("**/global/event/ws*", (socket) => {
+          const upstream = socket.connectToServer()
+          upstream.onMessage(async (message) => {
+            const { payload } = JSON.parse(message.toString()) as { payload?: Event }
+            if (
+              payload?.type === "message.part.summary" &&
+              payload.properties.summary.sessionID === target.id &&
+              payload.properties.content
+            ) {
+              projectedBodies++
+              await bodies.promise
+              if (!warming && payload.properties.summary.messageID !== messageID)
+                await new Promise((resolve) => setTimeout(resolve, 300))
+            }
+            socket.send(message)
+            // A checkpoint can satisfy the body before its queued HTTP read is dispatched.
+            if (
+              payload?.type === "message.part.summary" &&
+              payload.properties.summary.messageID === messageID &&
+              payload.properties.content?.kind === "checkpoint"
+            )
+              latestBodyDelivered.resolve()
+          })
+        })
         diagnostics = await openPluginPreviewPage({ ...preview, url: conversation.url }, page)
         const active = page.locator("[data-session-resident]:not([hidden])")
         await active.getByText("Answer 360", { exact: true }).waitFor()
@@ -463,6 +491,8 @@ describe("production conversation history", () => {
           const response = await route.fetch()
           bodyRequested.resolve()
           await bodies.promise
+          if (!new URL(route.request().url()).pathname.includes(`/message/${messageID}/`))
+            await new Promise((resolve) => setTimeout(resolve, 300))
           await route.fulfill({ response })
           if (new URL(route.request().url()).pathname.includes(`/message/${messageID}/`)) latestBodyDelivered.resolve()
         })
@@ -479,13 +509,12 @@ describe("production conversation history", () => {
             const state: Probe = { frames: [], phase: "cold", stopped: false }
             Object.assign(window, { switchFrames: state })
             const presentation = (element: HTMLElement | null | undefined) => {
-              let visible = !!element
+              let visible = !!element && getComputedStyle(element).visibility === "visible"
               let opacity = 1
               for (let current = element; current; current = current.parentElement) {
                 const style = getComputedStyle(current)
                 opacity *= Number(style.opacity)
-                visible &&=
-                  style.display !== "none" && style.visibility === "visible" && style.contentVisibility !== "hidden"
+                visible &&= style.display !== "none" && style.contentVisibility !== "hidden"
               }
               return { visible: visible && opacity > 0, opacity }
             }
@@ -509,6 +538,7 @@ describe("production conversation history", () => {
               const shown = presentation(motion ?? viewport)
               const viewportBounds = viewport?.getBoundingClientRect()
               const footerBounds = footer?.getBoundingClientRect()
+              const bodyBounds = body?.getBoundingClientRect()
               const items = [
                 motion,
                 body,
@@ -526,9 +556,21 @@ describe("production conversation history", () => {
                 opacity: Math.min(shown.opacity, ...items.map((element) => presentation(element).opacity)),
                 completeText: text.endsWith("End of paragraph 5.") && expectedText.includes(text),
                 textLength: text.length,
-                pending:
-                  !!viewport?.querySelector("[data-markdown-pending],[data-content-pending]") ||
-                  document.fonts.status === "loading",
+                pending: [
+                  ...(viewport?.querySelectorAll<HTMLElement>("[data-markdown-pending],[data-content-pending]") ?? []),
+                ].some((element) => {
+                  const bounds = element.getBoundingClientRect()
+                  return (
+                    viewportBounds &&
+                    bounds.width > 0 &&
+                    bounds.height > 0 &&
+                    bounds.bottom > viewportBounds.top &&
+                    bounds.top < viewportBounds.bottom &&
+                    bounds.right > viewportBounds.left &&
+                    bounds.left < viewportBounds.right &&
+                    presentation(element).visible
+                  )
+                }),
                 footerKey: footer?.dataset.displayRow,
                 footerState: footer
                   ? JSON.stringify({
@@ -542,18 +584,20 @@ describe("production conversation history", () => {
                     })
                   : undefined,
                 geometry:
-                  footerBounds && viewportBounds && viewport && motion && body
+                  footerBounds && viewportBounds && viewport && bodyBounds
                     ? [
                         footerBounds.bottom - viewportBounds.bottom,
                         footerBounds.height,
                         footerBounds.width,
-                        body.getBoundingClientRect().height,
-                        motion.getBoundingClientRect().height,
-                        viewport.scrollTop,
-                        viewport.scrollHeight,
+                        bodyBounds.top - viewportBounds.top,
+                        bodyBounds.height,
                         viewport.clientHeight,
                         viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop,
                       ]
+                    : undefined,
+                scrollRange:
+                  viewport && motion
+                    ? [motion.getBoundingClientRect().height, viewport.scrollTop, viewport.scrollHeight]
                     : undefined,
                 stationary: items.every((element) => {
                   const transform = getComputedStyle(element).transform
@@ -561,9 +605,26 @@ describe("production conversation history", () => {
                 }),
                 sameViewport: viewport === state.retainedViewport,
               })
-              requestAnimationFrame(sample)
             }
-            sample()
+            // ResizeObserver samples after frame callbacks, within the rendering update:
+            // https://www.w3.org/TR/resize-observer/#html-processing-model-event-loop
+            const probe = document.createElement("div")
+            probe.style.cssText =
+              "position:fixed;top:0;left:0;width:1px;height:1px;visibility:hidden;pointer-events:none;contain:strict"
+            document.body.append(probe)
+            const observer = new ResizeObserver(sample)
+            observer.observe(probe)
+            let tick = 0
+            const frame = () => {
+              if (state.stopped) {
+                observer.disconnect()
+                probe.remove()
+                return
+              }
+              probe.style.height = `${1 + (++tick % 2)}px`
+              requestAnimationFrame(frame)
+            }
+            requestAnimationFrame(frame)
           },
           { sessionID: target.id, rootID: target.messages.at(-2)!.info.id, messageID, expectedText },
         )
@@ -618,6 +679,7 @@ describe("production conversation history", () => {
           () => (window as unknown as { switchFrames: Probe }).switchFrames.frames,
         )
         expect(bodyReads).toBeGreaterThan(0)
+        expect(projectedBodies).toBeGreaterThan(0)
         expect(cold.filter((frame) => frame.target).every((frame) => frame.shellOpacity === 1 && !frame.inert)).toBe(
           true,
         )

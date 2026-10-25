@@ -21,6 +21,33 @@ const runtime = await testRuntime()
 afterAll(() => runtime.close())
 const app = new Hono().route("/session", ExecutionRoute())
 
+test("execution message nodes preserve compact titles without changing their original content", () =>
+  runtime.run(() =>
+    fixture(async ({ session }) => {
+      const message = (await Session.messages({ sessionID: session.id })).find(
+        (item) => item.info.role === "assistant",
+      )!.info
+      const partID = Identifier.ascending("part")
+      const text = "  汉字\t\n" + "x".repeat(234) + "😀" + "suffix".repeat(1000)
+      const expected = text.replace(/\s+/g, " ").slice(0, 240)
+      await Session.updatePart({
+        id: partID,
+        sessionID: session.id,
+        messageID: message.id,
+        type: "text",
+        text,
+      })
+      const response = await app.request(`/session/${session.id}/execution/trajectory?mode=records&kind=output`)
+      expect(response.status).toBe(200)
+      const page = ExecutionSchema.Page.parse(await response.json())
+      const node = page.items.find((item) => item.messageID === message.id && item.preview === expected)
+      expect(node?.title).toBe(expected)
+      expect(node?.preview.length).toBe(240)
+      const stored = await MessageV2.get({ sessionID: session.id, messageID: message.id })
+      expect(stored.parts.find((part) => part.id === partID)).toMatchObject({ text })
+    }),
+  ))
+
 test("execution records remain readable while tool arguments are generating", () =>
   runtime.run(() =>
     fixture(async ({ session }) => {
@@ -536,8 +563,9 @@ test("historical messages remain navigable without inventing a completed executi
         model: { providerID: "test", modelID: "test" },
         time: { created: 100 },
       })
+      const partID = Identifier.ascending("part")
       await Session.updatePart({
-        id: Identifier.ascending("part"),
+        id: partID,
         messageID: rootID,
         sessionID: legacy.id,
         type: "text",
@@ -553,9 +581,14 @@ test("historical messages remain navigable without inventing a completed executi
       const page = await ExecutionService.trajectory(legacy.id, ExecutionSchema.Query.parse({ runID: rootID }))
       const content = await ExecutionService.content(legacy.id, page.items[0].id, "message", 0, 65_536)
       expect(content.text).toContain("历史消息 中文")
+      expect(content.mediaType).toBe("text/plain")
+      expect(content.text).toBe("历史消息 中文")
       await expect(
         ExecutionService.content(legacy.id, page.items[0].id, "message", content.bytes + 1, 65_536),
       ).rejects.toThrow(RangeError)
+      await Session.updatePart({ id: partID, messageID: rootID, sessionID: legacy.id, type: "text", text: "" })
+      const empty = await ExecutionService.content(legacy.id, page.items[0].id, "message", 0, 65_536)
+      expect(empty).toMatchObject({ text: "", bytes: 0, nextOffset: null, mediaType: "text/plain" })
       await expect(ExecutionService.node(session.id, page.items[0].id)).rejects.toThrow()
       await Session.remove(legacy.id)
     }),

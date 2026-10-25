@@ -35,6 +35,12 @@ description: Route a Synergy source change to the current repository development
 4. Run the narrowest verification first, then expand according to the affected workflow.
 5. When a regression repeats after earlier fixes, trace the common owner across every producer and consumer before adding another special case. For startup/persistence changes, load both `change-persistence` and `develop-synergy`; verify real driver operations as well as parsed progress records.
 
+## Upgrade dependency groups
+
+Inventory registry versions, release channels, native artifacts and local patches before updating. Upgrade stable compatible groups together; document the smallest retained group when generated APIs or tested product behavior break. A passing compiler does not validate renamed runtime assets, compiler APIs or language-server protocols. Exercise lazy tool initialization, generated SDK calls, a real model turn with tools and image input, and actual native binaries. Keep compiler-API dependencies separate when the compiler no longer exposes that API. Reapply patches against installed sources and verify a frozen-lockfile install before acceptance.
+
+For substantial product additions, prompt/context changes and risky optimizations, load [develop-feature](../develop-feature/SKILL.md). Keep feature choices separate from business parameters and execution experiments.
+
 ## Capture New Rules
 
 A durable development convention is part of the implementation deliverable, not review folklore.
@@ -47,7 +53,7 @@ A durable development convention is part of the implementation deliverable, not 
 6. Review `.synergy/command/`, contribution/setup instructions, workspace guides and both ends of renamed symbols or file references when moving an owner. Keep historical evidence and public executable, package, configuration and installed-resource names intact. Validate every changed or added Skill and its links with `bun run skill:check` from the repository root.
 7. Keep one nearest `AGENTS.md` for every root workspace package and validate coverage with `bun run package-guide:check`.
 
-## Preserve Harness-Core Layering
+## Preserve Harness Layering
 
 Package ownership is machine-enforced. Before adding an import, identify both package owners in the [Ownership Map](../../../docs/architecture/README.md#ownership-map).
 

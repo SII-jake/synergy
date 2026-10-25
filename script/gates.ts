@@ -27,6 +27,7 @@ export interface Gate {
 }
 
 const LOCAL_GATES: Gate[] = [
+  { id: "feature:check", run: "bun run feature:check", needs: [] },
   { id: "format:check", run: "bun run format:check", needs: [] },
   { id: "lint", run: "bun run lint", needs: [] },
   { id: "skill:check", run: "bun run skill:check", needs: [] },
@@ -53,7 +54,7 @@ const LOCAL_GATES: Gate[] = [
   },
   {
     id: "ci-types:check",
-    run: "bun packages/testing/node_modules/.bin/tsgo --project script/ci/tsconfig.json",
+    run: "bun packages/testing/node_modules/.bin/tsc --project script/ci/tsconfig.json",
     needs: [],
   },
   { id: "secrets:check", run: "bun run secrets:check", needs: [] },

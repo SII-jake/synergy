@@ -1,3 +1,4 @@
+import { InputAssistance } from "@ericsanchezok/synergy-util/input-assistance"
 import { upgradeAccessRecord } from "../migration/import"
 import { prepareSessionMigrations } from "../migration"
 import {
@@ -31,6 +32,7 @@ import { SnapshotSchema } from "./snapshot-schema"
 import { fn } from "../util/fn"
 import { Storage } from "../storage/storage"
 import { StoragePath } from "../storage/path"
+import { PartContent } from "./part-content"
 import { ProviderTransform } from "../provider/transform"
 import { ProviderAuthRecoveryError } from "../provider/auth-recovery-error"
 import { STATUS_CODES } from "http"
@@ -551,6 +553,10 @@ export namespace MessageV2 {
         diffs: SnapshotSchema.FileDiff.array(),
         diffState: SnapshotSchema.DiffState.optional(),
         diffIssues: SnapshotSchema.Issue.array().optional(),
+        diffTotals: SnapshotSchema.Totals.optional(),
+        diffRevision: z.string().optional(),
+        diffObservedAt: z.number().optional(),
+        diffHasChanges: z.boolean().optional(),
       })
       .optional(),
     agent: z.string(),
@@ -563,7 +569,7 @@ export namespace MessageV2 {
     variant: z.string().optional(),
     thinking: ModelSelection.Thinking.optional(),
     origin: OriginUser.optional(),
-    metadata: z.record(z.string(), z.any()).optional(),
+    metadata: InputAssistance.Metadata.optional(),
   }).meta({
     ref: "UserMessage",
   })
@@ -892,6 +898,7 @@ export namespace MessageV2 {
       z.object({
         part: Part,
         delta: z.string().optional(),
+        summary: PartSummary.optional(),
       }),
       { streaming: true },
     ),
@@ -1012,7 +1019,14 @@ export namespace MessageV2 {
    * that predate it. The single predicate all consumers should use instead of
    * reading `part.synthetic` directly.
    */
-  export function isSystemPart(part: Part): boolean {
+  export type SemanticPart = {
+    type: Part["type"]
+    origin?: TextPart["origin"]
+    synthetic?: boolean
+    checkpoint?: unknown
+  }
+
+  export function isSystemPart(part: SemanticPart): boolean {
     if (part.type === "patch" && part.checkpoint) return true
     if (part.type === "compaction") return true
     if (part.type !== "text") return false
@@ -1024,11 +1038,11 @@ export namespace MessageV2 {
     return attachmentPurpose(attachment) === "deliverable"
   }
 
-  function partIsSystem(part: Part): boolean {
+  function partIsSystem(part: SemanticPart): boolean {
     return isSystemPart(part)
   }
 
-  function allPartsSystem(parts: Part[]): boolean {
+  function allPartsSystem(parts: SemanticPart[]): boolean {
     if (parts.length === 0) return true
     return parts.every(partIsSystem)
   }
@@ -1117,7 +1131,7 @@ export namespace MessageV2 {
   // existing task, never a task root.
   const NON_ROOT_ORIGIN_TYPES = new Set<OriginType>(["cortex", "compaction", "system"])
 
-  function deriveIsRoot(user: User, origin: OriginUser, parts: Part[]): boolean {
+  function deriveIsRoot(user: User, origin: OriginUser, parts: SemanticPart[]): boolean {
     const metadata = user.metadata
     if (metadata?.noReply === true) return false
     if (metadata?.guided === true) return false
@@ -1126,13 +1140,13 @@ export namespace MessageV2 {
     return !allPartsSystem(parts)
   }
 
-  function deriveVisible(user: User, origin: OriginUser, parts: Part[]): boolean {
+  function deriveVisible(user: User, origin: OriginUser, parts: SemanticPart[]): boolean {
     const synthetic = user.metadata?.synthetic === true || allPartsSystem(parts)
     if (!synthetic) return true
     return RENDERED_ORIGIN_TYPES.has(origin.type)
   }
 
-  function deriveParts(parts: Part[]): Part[] {
+  function deriveParts<P extends SemanticPart>(parts: P[]): P[] {
     let changed = false
     const next = parts.map((part) => {
       if (part.type !== "text" || part.origin !== undefined) return part
@@ -1147,7 +1161,9 @@ export namespace MessageV2 {
    * Enrich historical Cortex origins from their stable Inbox delivery key.
    * The projection is idempotent and leaves persisted input unchanged.
    */
-  export function deriveSemantics(messages: WithParts[]): WithParts[] {
+  export function deriveSemantics<P extends SemanticPart>(
+    messages: { info: Info; parts: P[] }[],
+  ): { info: Info; parts: P[] }[] {
     let rootID: string | undefined
     return messages.map((msg) => {
       const parts = deriveParts(msg.parts)
@@ -1450,13 +1466,13 @@ export namespace MessageV2 {
     return new Set(canonical.values())
   }
 
-  export function projectModelMessages(
+  export async function projectModelMessages(
     input: WithParts[],
     opts?: {
       maxHistoryImages?: number
       model?: { providerID: string; modelID: string; profileID?: string; apiModelID?: string }
     },
-  ): { messages: ModelMessage[]; provenance: ModelMessageProvenance; sanitization: PromptSanitizationStats } {
+  ): Promise<{ messages: ModelMessage[]; provenance: ModelMessageProvenance; sanitization: PromptSanitizationStats }> {
     // Pass 1: collect unique image hashes in order of first appearance
     const imageHashSet = new Set<string>()
     const orderedHashes: string[] = []
@@ -1687,20 +1703,22 @@ export namespace MessageV2 {
     }
 
     return {
-      messages: convertToModelMessages(result.filter((msg) => msg.parts.some((part) => part.type !== "step-start"))),
+      messages: await convertToModelMessages(
+        result.filter((msg) => msg.parts.some((part) => part.type !== "step-start")),
+      ),
       provenance,
       sanitization,
     }
   }
 
-  export function toModelMessage(
+  export async function toModelMessage(
     input: WithParts[],
     opts?: {
       maxHistoryImages?: number
       model?: { providerID: string; modelID: string; profileID?: string; apiModelID?: string }
     },
-  ): ModelMessage[] {
-    return projectModelMessages(input, opts).messages
+  ): Promise<ModelMessage[]> {
+    return (await projectModelMessages(input, opts)).messages
   }
 
   export function compareStorageOrder(a: Info, b: Info): number {
@@ -1831,7 +1849,12 @@ export namespace MessageV2 {
     }
 
     const [rawState, storedMarkers] = await Promise.all([
-      Storage.read<unknown>(StoragePath.sessionMessageOrderState(scopeID, sessionID)).catch(() => undefined),
+      Storage.read<unknown>(StoragePath.sessionMessageOrderState(scopeID, sessionID), { silentNotFound: true }).catch(
+        (error) => {
+          if (error instanceof Storage.NotFoundError) return undefined
+          throw error
+        },
+      ),
       Storage.scan(StoragePath.sessionMessageOrderMarkersRoot(scopeID, sessionID)),
     ])
     const state = MessageOrderState.safeParse(rawState)
@@ -1941,6 +1964,7 @@ export namespace MessageV2 {
   export async function readInfoList(input: {
     scopeID: Identifier.ScopeID
     sessionID: Identifier.SessionID
+    signal?: AbortSignal
   }): Promise<Info[]> {
     const infos: Info[] = []
     for await (const record of Storage.records<Info>({
@@ -1948,9 +1972,69 @@ export namespace MessageV2 {
       scopeID: input.scopeID,
       sessionID: input.sessionID,
     })) {
+      input.signal?.throwIfAborted()
       infos.push(canonicalMessage(upgradeAccessRecord(record.key, record.value)))
     }
     return infos.sort(compareStorageOrder)
+  }
+
+  export async function readInfo(input: { scopeID: string; sessionID: string; messageID: string }) {
+    const key = StoragePath.messageInfo(
+      Identifier.asScopeID(input.scopeID),
+      Identifier.asSessionID(input.sessionID),
+      Identifier.asMessageID(input.messageID),
+    )
+    return canonicalMessage(upgradeAccessRecord(key, await Storage.read<Info>(key)))
+  }
+
+  export async function* partRecords(input: { scopeID: string; sessionID: string; messageID?: string }) {
+    for await (const record of Storage.records<PartContent.Stored>({ kind: "part", ...input }))
+      yield { ...record, value: upgradeAccessRecord(record.key, record.value) }
+  }
+
+  export async function hasCompactionPart(input: { scopeID: string; sessionID: string; messageID: string }) {
+    for await (const record of partRecords(input)) if (record.value.type === "compaction") return true
+    return false
+  }
+
+  export async function semanticParts(input: {
+    scopeID: string
+    sessionID: string
+    messageID: string
+  }): Promise<SemanticPart[]> {
+    const parts: SemanticPart[] = []
+    for await (const record of partRecords(input)) parts.push(record.value)
+    return parts
+  }
+
+  export async function unsettledToolParts(input: {
+    scopeID: string
+    sessionID: string
+    messageIDs: ReadonlySet<string>
+  }) {
+    if (!input.messageIDs.size) return []
+    const candidates: ToolPart[] = []
+    for await (const { value } of partRecords({ scopeID: input.scopeID, sessionID: input.sessionID })) {
+      if (value.type === "tool" && input.messageIDs.has(value.messageID) && isUnsettledToolState(value.state))
+        candidates.push(value)
+    }
+    const positions = new Map([...input.messageIDs].map((id, index) => [id, index]))
+    return candidates.sort(
+      (a, b) => positions.get(a.messageID)! - positions.get(b.messageID)! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    )
+  }
+
+  export async function readToolPart(input: { scopeID: string; sessionID: string; messageID: string; partID: string }) {
+    const key = StoragePath.messagePart(
+      Identifier.asScopeID(input.scopeID),
+      Identifier.asSessionID(input.sessionID),
+      Identifier.asMessageID(input.messageID),
+      Identifier.asPartID(input.partID),
+    )
+    const [stored] = await Storage.readMany<PartContent.Stored>([key])
+    if (!stored) return
+    const part = upgradeAccessRecord(key, stored)
+    return part.type === "tool" ? part : undefined
   }
 
   export async function* readNewestInfos(input: {
@@ -2074,10 +2158,12 @@ export namespace MessageV2 {
       const sessionID = input.sessionID as Identifier.SessionID
       const messageID = input.messageID as Identifier.MessageID
       if (!input.scopeID) await prepareSessionMigrations({ scopeID, sessionID })
-      const results: MessageV2.Part[] = []
-      for await (const record of Storage.records<MessageV2.Part>({ kind: "part", scopeID, sessionID, messageID })) {
-        results.push(upgradeAccessRecord(record.key, record.value))
-      }
+      const results = await Storage.snapshot(async () => {
+        const parts: MessageV2.Part[] = []
+        for await (const record of Storage.records<PartContent.Stored>({ kind: "part", scopeID, sessionID, messageID }))
+          parts.push(upgradeAccessRecord(record.key, await PartContent.hydrate(record.key, record.value)))
+        return parts
+      })
       const parts = await Promise.all(
         results
           .filter((p): p is MessageV2.Part => p !== undefined)

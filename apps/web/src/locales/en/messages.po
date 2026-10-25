@@ -1778,10 +1778,6 @@ msgid "app.browser.empty.ready"
 msgstr "Browser ready"
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
-msgid "app.browser.empty.waiting"
-msgstr "Waiting for the page surface."
-
-#. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.error.bootstrapFailed"
 msgstr "Browser session could not be loaded"
 
@@ -1835,7 +1831,7 @@ msgstr "Browser controls"
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.menu.followAgent"
-msgstr "Follow agent"
+msgstr "View agent page"
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.menu.open"
@@ -1864,10 +1860,6 @@ msgstr "Recovering the native browser…"
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.native.recoveryFailed"
 msgstr "Native browser recovery failed"
-
-#. ── Browser ──────────────────────────────────────────────────────────────────
-msgid "app.browser.native.recoveryHint"
-msgstr "Synergy is reconnecting to the browser. You can retry now."
 
 #. ── Address bar ──
 msgid "app.browser.nav.back"
@@ -1948,10 +1940,6 @@ msgstr "Remote browser text input"
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.resume"
 msgstr "Resume page"
-
-#. ── Browser ──────────────────────────────────────────────────────────────────
-msgid "app.browser.resumeHint"
-msgstr "Resume to reload this address using its saved identity. Unsaved forms are not restored."
 
 #. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "app.browser.retry"
@@ -2398,7 +2386,7 @@ msgstr "Connect provider"
 
 #. ── Dialogs ──────────────────────────────────────────────────────────────────
 msgid "app.dialog.model.description"
-msgstr "Choose a quick-switch model for the current session."
+msgstr "Choose an available model for the current session."
 
 #. ── Dialogs ──────────────────────────────────────────────────────────────────
 msgid "app.dialog.model.search"
@@ -4431,10 +4419,6 @@ msgid "app.library.experience.visits"
 msgstr "{visits} visits"
 
 #. js-lingui-explicit-id
-msgid "app.library.home.empty"
-msgstr "Your memories and experiences will appear here."
-
-#. js-lingui-explicit-id
 msgid "app.library.home.groupFailed"
 msgstr "Unable to refresh {group}. Other results remain available."
 
@@ -4445,10 +4429,6 @@ msgstr "Loading library…"
 #. js-lingui-explicit-id
 msgid "app.library.home.noMatches"
 msgstr "No matching results"
-
-#. js-lingui-explicit-id
-msgid "app.library.home.recent"
-msgstr "Recently updated"
 
 #. js-lingui-explicit-id
 msgid "app.library.memory.allCategories"
@@ -4513,10 +4493,6 @@ msgstr "Experiences"
 #. js-lingui-explicit-id
 msgid "app.library.nav.experiencesCount"
 msgstr "Experiences {count}"
-
-#. js-lingui-explicit-id
-msgid "app.library.nav.home"
-msgstr "Overview"
 
 #. js-lingui-explicit-id
 msgid "app.library.nav.memories"
@@ -4605,10 +4581,6 @@ msgstr "Select all"
 #. js-lingui-explicit-id
 msgid "app.library.skills.card.compatLabel"
 msgstr "{level} compatibility"
-
-#. js-lingui-explicit-id
-msgid "app.library.skills.card.diagnosticsCount"
-msgstr "{count, plural, one {# diagnostic} other {# diagnostics}}"
 
 #. js-lingui-explicit-id
 msgid "app.library.skills.card.openDetails"
@@ -4715,16 +4687,16 @@ msgid "app.library.skills.diagnostics.failed"
 msgstr "{count, plural, one {# skill failed to load} other {# skills failed to load}}"
 
 #. js-lingui-explicit-id
-msgid "app.library.skills.diagnostics.failedGroup"
-msgstr "Failed to load"
-
-#. js-lingui-explicit-id
-msgid "app.library.skills.diagnostics.shadowed"
-msgstr "{count, plural, one {# skill shadowed} other {# skills shadowed}}"
+msgid "app.library.skills.diagnostics.overridden"
+msgstr "{count, plural, one {# duplicate source overridden} other {# duplicate sources overridden}}"
 
 #. js-lingui-explicit-id
 msgid "app.library.skills.diagnostics.shadowedGroup"
 msgstr "Shadowed"
+
+#. js-lingui-explicit-id
+msgid "app.library.skills.diagnostics.title"
+msgstr "Sources and compatibility"
 
 #. js-lingui-explicit-id
 msgid "app.library.skills.empty.hint"
@@ -5974,7 +5946,7 @@ msgstr "Local browser samples"
 #. Runtime Lingui descriptors for performance host labels and wrappers.
  *  Translate at use time via `useLingui()._(descriptor)`.
 msgid "app.performance.chart.cpu.desc"
-msgstr "CPU average percent and event-loop p95 latency from runtime timeline buckets"
+msgstr "Process CPU average (100% = one CPU core; may exceed 100%) and event-loop p95 latency"
 
 #. chart descriptions
 msgid "app.performance.chart.cpu.title"
@@ -6203,7 +6175,7 @@ msgstr "Observed: {value}"
 
 #. js-lingui-explicit-id
 msgid "app.performance.issue.occurrences"
-msgstr "{count} occurrences · last seen {time}"
+msgstr "{count} total occurrences · last seen {time}"
 
 #. js-lingui-explicit-id
 msgid "app.performance.issue.requestFailed"
@@ -6236,6 +6208,10 @@ msgstr "Slow tool execution"
 #. js-lingui-explicit-id
 msgid "app.performance.issue.slowTurn"
 msgstr "Slow session turn"
+
+#. js-lingui-explicit-id
+msgid "app.performance.issue.stalledTool"
+msgstr "Tool execution stalled"
 
 #. js-lingui-explicit-id
 msgid "app.performance.issue.storageFailed"
@@ -8194,6 +8170,14 @@ msgid "app.provider.toast.reconnected"
 msgstr "reconnected"
 
 #. js-lingui-explicit-id
+msgid "app.provider.toast.saved"
+msgstr "credentials saved"
+
+#. js-lingui-explicit-id
+msgid "app.provider.toast.untested"
+msgstr "Credentials saved. Use Test connection to verify a model request."
+
+#. js-lingui-explicit-id
 msgid "app.rawMessages.back"
 msgstr "Messages"
 
@@ -8306,6 +8290,14 @@ msgid "app.rawMessages.title"
 msgstr "Raw messages"
 
 #. js-lingui-explicit-id
+msgid "app.reference.assetMissing"
+msgstr "This attachment is no longer stored."
+
+#. js-lingui-explicit-id
+msgid "app.reference.assetSource"
+msgstr "Attachment"
+
+#. js-lingui-explicit-id
 msgid "app.reference.browserUnavailable"
 msgstr "The in-app browser is unavailable. Retry or open this link in your system browser."
 
@@ -8318,8 +8310,20 @@ msgid "app.reference.copy"
 msgstr "Copy reference"
 
 #. js-lingui-explicit-id
+msgid "app.reference.fileIgnored"
+msgstr "This path is excluded from the workspace, so it cannot be opened."
+
+#. js-lingui-explicit-id
+msgid "app.reference.fileMissing"
+msgstr "This file no longer exists."
+
+#. js-lingui-explicit-id
 msgid "app.reference.fileSource"
 msgstr "Workspace file"
+
+#. js-lingui-explicit-id
+msgid "app.reference.imageSource"
+msgstr "Image"
 
 #. js-lingui-explicit-id
 msgid "app.reference.invalid"
@@ -8343,7 +8347,11 @@ msgstr "The source workspace is unavailable. Choose a workspace to open this ref
 
 #. js-lingui-explicit-id
 msgid "app.reference.open"
-msgstr "Open reference"
+msgstr "Open"
+
+#. js-lingui-explicit-id
+msgid "app.reference.openAttachment"
+msgstr "Open file"
 
 #. js-lingui-explicit-id
 msgid "app.reference.openBrowser"
@@ -8362,8 +8370,16 @@ msgid "app.reference.openFile"
 msgstr "Open in Files"
 
 #. js-lingui-explicit-id
+msgid "app.reference.openImage"
+msgstr "Open image"
+
+#. js-lingui-explicit-id
 msgid "app.reference.openNote"
 msgstr "Open in Notes"
+
+#. js-lingui-explicit-id
+msgid "app.reference.openWebsite"
+msgstr "Open website"
 
 #. js-lingui-explicit-id
 msgid "app.reference.outsideWorkspace"
@@ -8375,11 +8391,11 @@ msgstr "The requested page is outside this document. Showing the last page."
 
 #. js-lingui-explicit-id
 msgid "app.reference.previewSignIn"
-msgstr "Open this page to view content that requires sign-in."
+msgstr "Sign-in required"
 
 #. js-lingui-explicit-id
 msgid "app.reference.previewUnavailable"
-msgstr "A preview isn’t available. You can still open the reference."
+msgstr "Preview unavailable"
 
 #. js-lingui-explicit-id
 msgid "app.reference.searchWorkspace"
@@ -8754,12 +8770,32 @@ msgid "app.shell.mobile.nav.projects"
 msgstr "Projects"
 
 #. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.nav.search"
+msgstr "Search sessions"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
 msgid "app.shell.mobile.nav.tools"
 msgstr "Tools"
+
+#. js-lingui-explicit-id
+msgid "app.shell.mobile.panels.label"
+msgstr "Workspace panels"
 
 #. ── App Shell ────────────────────────────────────────────────────────────────
 msgid "app.shell.mobile.session.empty"
 msgstr "No sessions yet"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.session.group.earlier"
+msgstr "Earlier"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.session.group.pinned"
+msgstr "Pinned"
+
+#. ── App Shell ────────────────────────────────────────────────────────────────
+msgid "app.shell.mobile.session.group.today"
+msgstr "Today"
 
 #. ── App Shell ────────────────────────────────────────────────────────────────
 msgid "app.shell.mobile.session.new"
@@ -10660,6 +10696,66 @@ msgstr "Save as…"
 msgid "browser.downloads.waiting"
 msgstr "Waiting"
 
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.action"
+msgstr "Page action failed"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.address"
+msgstr "The website could not be found. Check the address and try again."
+
+#. js-lingui-explicit-id
+msgid "browser.failure.certificate"
+msgstr "A secure connection could not be established. Check the website address and your device’s date and time."
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.copyDetails"
+msgstr "Copy error details"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.denied"
+msgstr "This address cannot be opened with the current browser permissions."
+
+#. js-lingui-explicit-id
+msgid "browser.failure.details"
+msgstr "Diagnostic details"
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.dismiss"
+msgstr "Dismiss message"
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.errorDetails"
+msgstr "Error details"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.offline"
+msgstr "You appear to be offline. Check your connection, then retry this page."
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.page"
+msgstr "Page could not be loaded"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.proxy"
+msgstr "The proxy connection failed. Check your proxy settings, then retry."
+
+#. ── Browser ──────────────────────────────────────────────────────────────────
+msgid "browser.failure.reload"
+msgstr "Reload page"
+
+#. js-lingui-explicit-id
+msgid "browser.failure.request"
+msgstr "The page could not complete this request. Check the page and try again."
+
+#. js-lingui-explicit-id
+msgid "browser.failure.unavailable"
+msgstr "The browser page is unavailable. Retry opening it."
+
+#. js-lingui-explicit-id
+msgid "browser.failure.uncertain"
+msgstr "The operation took too long. The page is still available; check it before trying again."
+
 #. js-lingui-explicit-id
 msgid "browser.identities.access"
 msgstr "Access"
@@ -10761,6 +10857,10 @@ msgid "browser.import.access"
 msgstr "Access was not granted. Retry the system prompt or choose an exported file."
 
 #. js-lingui-explicit-id
+msgid "browser.import.busy"
+msgstr "The source data kept changing. Try again. If this continues, quit the source browser and retry."
+
+#. js-lingui-explicit-id
 msgid "browser.import.choose"
 msgstr "Choose file and import"
 
@@ -10771,6 +10871,10 @@ msgstr "Website logins and preferences"
 #. js-lingui-explicit-id
 msgid "browser.import.cookies"
 msgstr "Cookies"
+
+#. js-lingui-explicit-id
+msgid "browser.import.corrupt"
+msgstr "The browser data could not be verified. Try again, or use an exported file."
 
 #. js-lingui-explicit-id
 msgid "browser.import.desktopUnavailable"
@@ -10813,6 +10917,10 @@ msgid "browser.import.importing"
 msgstr "Importing…"
 
 #. js-lingui-explicit-id
+msgid "browser.import.limit"
+msgstr "The selected data exceeds the import limit. Import a smaller exported file."
+
+#. js-lingui-explicit-id
 msgid "browser.import.loading"
 msgstr "Finding browsers…"
 
@@ -10823,6 +10931,10 @@ msgstr "Your Mac may ask for permission. Imported passwords stay encrypted on th
 #. js-lingui-explicit-id
 msgid "browser.import.locked"
 msgstr "Use a persistent browser profile and unlock the system password store."
+
+#. js-lingui-explicit-id
+msgid "browser.import.notImported"
+msgstr "Import failed"
 
 #. js-lingui-explicit-id
 msgid "browser.import.options"
@@ -10886,11 +10998,15 @@ msgstr "Import stopped. Entries already imported have been kept."
 
 #. js-lingui-explicit-id
 msgid "browser.import.unavailable"
-msgstr "This data could not be read. Quit the source browser and retry, or use an exported file."
+msgstr "The source data is no longer available. Choose the browser again or use an exported file."
 
 #. js-lingui-explicit-id
 msgid "browser.import.unsupported"
 msgstr "Not available from this source"
+
+#. js-lingui-explicit-id
+msgid "browser.import.unsupportedData"
+msgstr "This browser data format or encryption is not supported. Use an exported file."
 
 #. ── Tool label descriptors (ICU plural count labels) ─────────────────
 msgid "browser.label.assets"
@@ -10919,6 +11035,18 @@ msgstr "timeout"
 #. ── Tool label descriptors (ICU plural count labels) ─────────────────
 msgid "browser.label.unsettled"
 msgstr "unsettled"
+
+#. js-lingui-explicit-id
+msgid "browser.navigation.opening"
+msgstr "Opening page…"
+
+#. js-lingui-explicit-id
+msgid "browser.navigation.slow"
+msgstr "This page is taking longer than usual. You can keep waiting or stop loading."
+
+#. js-lingui-explicit-id
+msgid "browser.navigation.stop"
+msgstr "Stop loading"
 
 #. js-lingui-explicit-id
 msgid "browser.page.back"
@@ -11016,7 +11144,7 @@ msgstr "URL"
 msgid "browser.summary.value-length"
 msgstr "Value length"
 
-#. js-lingui-explicit-id
+#. ── Browser ──────────────────────────────────────────────────────────────────
 msgid "browser.tab.copyAddress"
 msgstr "Copy page address"
 
@@ -12005,6 +12133,70 @@ msgid "diff.preview-truncated"
 msgstr "Preview truncated"
 
 #. js-lingui-explicit-id
+msgid "digitalTwin.composer.dismiss"
+msgstr "Dismiss prediction message"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.composer.predict"
+msgstr "Predict next input"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.composer.predicting"
+msgstr "Predicting next input…"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.composer.unavailable"
+msgstr "Prediction unavailable. Try again."
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.composing"
+msgstr "Available after text input ends"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.draft"
+msgstr "Clear the draft to predict the next input"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.mode"
+msgstr "Available in normal write mode"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.pending"
+msgstr "Finish attachments and pending items first"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.reply"
+msgstr "Available once a reply finishes cleanly"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.turn"
+msgstr "Available once this turn finishes"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.reason.view"
+msgstr "Prediction is unavailable in this view"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.automatic"
+msgstr "Automatic next-input prediction"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.description"
+msgstr "A living model of how you think and write."
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.follow"
+msgstr "Follow current Session model"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.model"
+msgstr "Prediction model"
+
+#. js-lingui-explicit-id
+msgid "digitalTwin.settings.title"
+msgstr "Digital Twin"
+
+#. js-lingui-explicit-id
 msgid "directory.navigation.cancel"
 msgstr "Cancel"
 
@@ -12605,6 +12797,10 @@ msgid "execution.openSession"
 msgstr "Open subtask conversation"
 
 #. js-lingui-explicit-id
+msgid "execution.order"
+msgstr "Order"
+
+#. js-lingui-explicit-id
 msgid "execution.output"
 msgstr "Output"
 
@@ -12635,6 +12831,22 @@ msgstr "Some execution evidence is missing. Only recorded values are shown."
 #. js-lingui-explicit-id
 msgid "execution.paused"
 msgstr "Paused"
+
+#. js-lingui-explicit-id
+msgid "execution.preparing"
+msgstr "Preparing execution records…"
+
+#. js-lingui-explicit-id
+msgid "execution.preparingMessages"
+msgstr "Preparing execution records: {count, plural, one {# message} other {# messages}} processed…"
+
+#. js-lingui-explicit-id
+msgid "execution.preparingMessagesTotal"
+msgstr "Preparing execution records: {count} of {total, plural, one {# message} other {# messages}} processed…"
+
+#. js-lingui-explicit-id
+msgid "execution.preparingParts"
+msgstr "Preparing current message: {count, plural, one {# content record} other {# content records}} processed…"
 
 #. js-lingui-explicit-id
 msgid "execution.previous"
@@ -12745,12 +12957,20 @@ msgid "execution.searchContent"
 msgstr "Search this entire content"
 
 #. js-lingui-explicit-id
+msgid "execution.searchShort"
+msgstr "Search records"
+
+#. js-lingui-explicit-id
 msgid "execution.sections"
 msgstr "Sections"
 
 #. js-lingui-explicit-id
 msgid "execution.sectionsTruncated"
 msgstr "Some sections are omitted from this directory. Raw JSON and download retain the recorded content."
+
+#. js-lingui-explicit-id
+msgid "execution.showingPrevious"
+msgstr "Showing the previous complete summary."
 
 #. js-lingui-explicit-id
 msgid "execution.start"
@@ -12837,10 +13057,6 @@ msgid "execution.usage.firstContent"
 msgstr "Average first content"
 
 #. js-lingui-explicit-id
-msgid "execution.usage.generationRate"
-msgstr "Avg generation"
-
-#. js-lingui-explicit-id
 msgid "execution.usage.reasoning"
 msgstr "Reasoning (included in output)"
 
@@ -12854,7 +13070,7 @@ msgstr "Requests and tools"
 
 #. js-lingui-explicit-id
 msgid "execution.usage.requestRate"
-msgstr "Avg request throughput"
+msgstr "Output speed"
 
 #. js-lingui-explicit-id
 msgid "execution.usage.requests"
@@ -12915,6 +13131,238 @@ msgstr "Isolated worktree"
 #. js-lingui-explicit-id
 msgid "execution.wrap"
 msgstr "Wrap text"
+
+#. js-lingui-explicit-id
+msgid "features.acp.description"
+msgstr "Provide acp capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.acp.name"
+msgstr "Acp"
+
+#. js-lingui-explicit-id
+msgid "features.agenda.description"
+msgstr "Provide agenda capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.agenda.name"
+msgstr "Agenda"
+
+#. js-lingui-explicit-id
+msgid "features.anima.description"
+msgstr "Provide anima capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.anima.name"
+msgstr "Anima"
+
+#. js-lingui-explicit-id
+msgid "features.blueprint.description"
+msgstr "Provide blueprint capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.blueprint.name"
+msgstr "Blueprint"
+
+#. js-lingui-explicit-id
+msgid "features.boss.description"
+msgstr "Delegate tasks and follow progress."
+
+#. js-lingui-explicit-id
+msgid "features.boss.name"
+msgstr "Boss mode"
+
+#. js-lingui-explicit-id
+msgid "features.browser.description"
+msgstr "Provide browser capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.browser.name"
+msgstr "Browser"
+
+#. js-lingui-explicit-id
+msgid "features.channel-clarus.description"
+msgstr "Provide channel clarus capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.channel-clarus.name"
+msgstr "Channel Clarus"
+
+#. js-lingui-explicit-id
+msgid "features.channel-feishu.description"
+msgstr "Provide channel feishu capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.channel-feishu.name"
+msgstr "Channel Feishu"
+
+#. js-lingui-explicit-id
+msgid "features.channel-github.description"
+msgstr "Provide channel github capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.channel-github.name"
+msgstr "Channel Github"
+
+#. js-lingui-explicit-id
+msgid "features.channels.description"
+msgstr "Provide channels capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.channels.name"
+msgstr "Channels"
+
+#. js-lingui-explicit-id
+msgid "features.code-tools.description"
+msgstr "Provide code tools capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.code-tools.name"
+msgstr "Code Tools"
+
+#. js-lingui-explicit-id
+msgid "features.computer.description"
+msgstr "Provide computer capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.computer.name"
+msgstr "Computer"
+
+#. js-lingui-explicit-id
+msgid "features.digital-twin.description"
+msgstr "Provide digital twin capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.digital-twin.name"
+msgstr "Digital Twin"
+
+#. js-lingui-explicit-id
+msgid "features.email.description"
+msgstr "Provide email capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.email.name"
+msgstr "Email"
+
+#. js-lingui-explicit-id
+msgid "features.external-agents.description"
+msgstr "Provide external agents capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.external-agents.name"
+msgstr "External Agents"
+
+#. js-lingui-explicit-id
+msgid "features.formatter.description"
+msgstr "Provide formatter capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.formatter.name"
+msgstr "Formatter"
+
+#. js-lingui-explicit-id
+msgid "features.github-agenda.description"
+msgstr "Provide github agenda capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.github-agenda.name"
+msgstr "Github Agenda"
+
+#. js-lingui-explicit-id
+msgid "features.github.description"
+msgstr "Provide github capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.github.name"
+msgstr "Github"
+
+#. js-lingui-explicit-id
+msgid "features.holos.description"
+msgstr "Provide holos capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.holos.name"
+msgstr "Holos"
+
+#. js-lingui-explicit-id
+msgid "features.kanban.description"
+msgstr "View and organize tasks on a board."
+
+#. js-lingui-explicit-id
+msgid "features.kanban.name"
+msgstr "Kanban"
+
+#. js-lingui-explicit-id
+msgid "features.lattice.description"
+msgstr "Organize and run multi-step workflows."
+
+#. js-lingui-explicit-id
+msgid "features.lattice.name"
+msgstr "Lattice"
+
+#. js-lingui-explicit-id
+msgid "features.library.description"
+msgstr "Provide library capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.library.name"
+msgstr "Library"
+
+#. js-lingui-explicit-id
+msgid "features.light-loop.description"
+msgstr "Provide light loop capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.light-loop.name"
+msgstr "Light Loop"
+
+#. js-lingui-explicit-id
+msgid "features.lsp.description"
+msgstr "Provide lsp capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.lsp.name"
+msgstr "Lsp"
+
+#. js-lingui-explicit-id
+msgid "features.mcp.description"
+msgstr "Provide mcp capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.mcp.name"
+msgstr "Mcp"
+
+#. js-lingui-explicit-id
+msgid "features.media.description"
+msgstr "Provide media capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.media.name"
+msgstr "Media"
+
+#. js-lingui-explicit-id
+msgid "features.note.description"
+msgstr "Provide note capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.note.name"
+msgstr "Note"
+
+#. js-lingui-explicit-id
+msgid "features.plugin-blueprint.description"
+msgstr "Provide plugin blueprint capabilities."
+
+#. js-lingui-explicit-id
+msgid "features.plugin-blueprint.name"
+msgstr "Plugin Blueprint"
+
+#. js-lingui-explicit-id
+msgid "features.workbench.description"
+msgstr "Projects, task presentation, reviews and activity."
+
+#. js-lingui-explicit-id
+msgid "features.workbench.name"
+msgstr "Workbench"
 
 #. js-lingui-explicit-id
 msgid "files.close.description"
@@ -13037,6 +13485,10 @@ msgid "message-part.part-render-error"
 msgstr "Couldn’t display this content:"
 
 #. ── Message-part chrome ────────────────────────────────────────────
+msgid "message-part.quote-label"
+msgstr "Quote"
+
+#. ── Message-part chrome ────────────────────────────────────────────
 msgid "message-part.search-early-stop"
 msgstr "Search ended early"
 
@@ -13061,16 +13513,12 @@ msgid "message-part.untitled"
 msgstr "Untitled"
 
 #. js-lingui-explicit-id
+msgid "model.manager.common"
+msgstr "Common models"
+
+#. js-lingui-explicit-id
 msgid "model.manager.empty.connected"
 msgstr "No connected model results"
-
-#. js-lingui-explicit-id
-msgid "model.manager.empty.quickSwitch"
-msgstr "No quick-switch models"
-
-#. js-lingui-explicit-id
-msgid "model.manager.quick"
-msgstr "Quick switch"
 
 #. js-lingui-explicit-id
 msgid "model.manager.search.placeholder"
@@ -13083,18 +13531,6 @@ msgstr "Free"
 #. js-lingui-explicit-id
 msgid "model.manager.tag.latest"
 msgstr "Latest"
-
-#. js-lingui-explicit-id
-msgid "nav.tools.close"
-msgstr "Close tools"
-
-#. js-lingui-explicit-id
-msgid "nav.tools.section"
-msgstr "Tools"
-
-#. js-lingui-explicit-id
-msgid "nav.tools.title"
-msgstr "Tools"
 
 #. js-lingui-explicit-id
 msgid "note.document.backupFailed"
@@ -13191,50 +13627,6 @@ msgstr "Archived project"
 #. js-lingui-explicit-id
 msgid "note.tag.remove"
 msgstr "Remove tag {tag}"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.back"
-msgstr "Back"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.close"
-msgstr "Close"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.copy"
-msgstr "Copy"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.cut"
-msgstr "Cut"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.failed"
-msgstr "Text action failed"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.loading"
-msgstr "Working…"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.menu"
-msgstr "Text actions"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.paste"
-msgstr "Paste"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.retry"
-msgstr "Retry"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.selectAll"
-msgstr "Select all"
-
-#. js-lingui-explicit-id
-msgid "plugin.textAction.unavailable"
-msgstr "This editing action is unavailable."
 
 #. js-lingui-explicit-id
 msgid "project.entry.addFolder"
@@ -13870,6 +14262,13 @@ msgstr "Failed to send command"
  *  Each is a plain object with `id` + English `message`.
  *  Translate at use time via `useLocale().i18n._(descriptor)` or
  *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
+msgid "prompt.composerControls"
+msgstr "Composer options"
+
+#. Runtime Lingui descriptors for prompt-input component strings.
+ *  Each is a plain object with `id` + English `message`.
+ *  Translate at use time via `useLocale().i18n._(descriptor)` or
+ *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
 msgid "prompt.connectionLost"
 msgstr "Connection lost — responses may be delayed"
 
@@ -14412,6 +14811,10 @@ msgid "prompt.long.expand"
 msgstr "Expand editor"
 
 #. js-lingui-explicit-id
+msgid "prompt.long.expandDescription"
+msgstr "Drag up or down to resize the editor"
+
+#. js-lingui-explicit-id
 msgid "prompt.long.format"
 msgstr "Markdown formatting"
 
@@ -14839,6 +15242,13 @@ msgstr "Enter shell command..."
 #. js-lingui-explicit-id
 msgid "prompt.placeholder.task"
 msgstr "Describe a task, or type / for commands"
+
+#. Runtime Lingui descriptors for prompt-input component strings.
+ *  Each is a plain object with `id` + English `message`.
+ *  Translate at use time via `useLocale().i18n._(descriptor)` or
+ *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
+msgid "prompt.placeholder.taskCompact"
+msgstr "Describe a task"
 
 #. Runtime Lingui descriptors for prompt-input component strings.
  *  Each is a plain object with `id` + English `message`.
@@ -15475,6 +15885,13 @@ msgstr "Agent"
  *  Each is a plain object with `id` + English `message`.
  *  Translate at use time via `useLocale().i18n._(descriptor)` or
  *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
+msgid "prompt.toolbar.assist"
+msgstr "Assist"
+
+#. Runtime Lingui descriptors for prompt-input component strings.
+ *  Each is a plain object with `id` + English `message`.
+ *  Translate at use time via `useLocale().i18n._(descriptor)` or
+ *  `i18n._({ ...descriptor, values: {...} })` when ICU placeholders are present.
 msgid "prompt.toolbar.attachFiles"
 msgstr "Attach files or images"
 
@@ -15911,8 +16328,8 @@ msgid "provider.recovery.updateEnv"
 msgstr "{providerName} rejected credentials from {names}. Update the environment and restart the server."
 
 #. js-lingui-explicit-id
-msgid "provider.status.connected"
-msgstr "Connected"
+msgid "provider.status.configured"
+msgstr "Configured"
 
 #. js-lingui-explicit-id
 msgid "provider.status.notConnected"
@@ -15937,6 +16354,54 @@ msgstr "Unavailable"
 #. js-lingui-explicit-id
 msgid "provider.status.updateEnvironment"
 msgstr "Update environment"
+
+#. js-lingui-explicit-id
+msgid "provider.test.action"
+msgstr "Test connection"
+
+#. js-lingui-explicit-id
+msgid "provider.test.authentication"
+msgstr "Credentials are missing or were rejected. Check the saved API key."
+
+#. js-lingui-explicit-id
+msgid "provider.test.failed"
+msgstr "Could not complete the connection test. Try again."
+
+#. js-lingui-explicit-id
+msgid "provider.test.model"
+msgstr "The model or endpoint was not found."
+
+#. js-lingui-explicit-id
+msgid "provider.test.network"
+msgstr "Could not reach the provider. Check the endpoint and network."
+
+#. js-lingui-explicit-id
+msgid "provider.test.pending"
+msgstr "Testing…"
+
+#. js-lingui-explicit-id
+msgid "provider.test.provider"
+msgstr "The provider rejected the model request."
+
+#. js-lingui-explicit-id
+msgid "provider.test.rateLimit"
+msgstr "The provider returned a quota or rate limit error."
+
+#. js-lingui-explicit-id
+msgid "provider.test.saveFirst"
+msgstr "Save changes before testing the connection."
+
+#. js-lingui-explicit-id
+msgid "provider.test.success"
+msgstr "Model request succeeded · {model} · {duration} ms"
+
+#. js-lingui-explicit-id
+msgid "provider.test.timeout"
+msgstr "The model request timed out."
+
+#. js-lingui-explicit-id
+msgid "provider.test.unavailable"
+msgstr "No enabled text model is available for this account."
 
 #. js-lingui-explicit-id
 msgid "provider.usage.available"
@@ -16133,6 +16598,10 @@ msgstr "Diff layout"
 #. js-lingui-explicit-id
 msgid "review.panel.layoutState"
 msgstr "Diff layout: {layout}"
+
+#. js-lingui-explicit-id
+msgid "review.panel.live"
+msgstr "Recorded during this task. Refresh to load the latest changes."
 
 #. js-lingui-explicit-id
 msgid "review.panel.loading"
@@ -16531,6 +17000,10 @@ msgid "session-status.managing-tasks"
 msgstr "Managing tasks"
 
 #. js-lingui-explicit-id
+msgid "session-status.pausing-session"
+msgstr "Pausing session"
+
+#. js-lingui-explicit-id
 msgid "session-status.planning-next-steps"
 msgstr "Planning next steps"
 
@@ -16667,6 +17140,10 @@ msgid "session.activity.bindWorktree"
 msgstr "Preparing workspace · bind worktree"
 
 #. js-lingui-explicit-id
+msgid "session.activity.blueprintAction"
+msgstr "Blueprint action"
+
+#. js-lingui-explicit-id
 msgid "session.activity.checkingReceipt"
 msgstr "Confirming message receipt"
 
@@ -16742,13 +17219,17 @@ msgstr "Reconnecting"
 msgid "session.activity.responding"
 msgstr "Generating response"
 
-#. js-lingui-explicit-id
+#. Only local backoff owns a deadline; provider admission and the in-flight attempt own a wait.
 msgid "session.activity.retry"
 msgstr "Waiting to retry · attempt {attempt}"
 
 #. js-lingui-explicit-id
 msgid "session.activity.retryingInput"
 msgstr "Waiting to retry preparation"
+
+#. Only local backoff owns a deadline; provider admission and the in-flight attempt own a wait.
+msgid "session.activity.retryProvider"
+msgstr "Waiting for model connection recovery"
 
 #. js-lingui-explicit-id
 msgid "session.activity.runningTools"
@@ -16959,6 +17440,26 @@ msgstr "seconds"
 #. js-lingui-explicit-id
 msgid "session.agenda.wake.unit.w"
 msgstr "weeks"
+
+#. js-lingui-explicit-id
+msgid "session.changes.fileCount"
+msgstr "{count, plural, one {# file} other {# files}}"
+
+#. js-lingui-explicit-id
+msgid "session.changes.incompleteHint"
+msgstr "Showing the last recorded changes. Some files or updates may be unavailable."
+
+#. js-lingui-explicit-id
+msgid "session.changes.recorded"
+msgstr "Recorded changes"
+
+#. js-lingui-explicit-id
+msgid "session.changes.reviewHint"
+msgstr "Open this turn’s recorded changes"
+
+#. js-lingui-explicit-id
+msgid "session.changes.turn"
+msgstr "Turn changes"
 
 #. js-lingui-explicit-id
 msgid "session.cmd.category.agent"
@@ -17193,6 +17694,10 @@ msgid "session.cmd.undoDesc"
 msgstr "Undo the last message turn"
 
 #. js-lingui-explicit-id
+msgid "session.column.resize"
+msgstr "Resize conversation"
+
+#. js-lingui-explicit-id
 msgid "session.content.loadFailed"
 msgstr "Couldn’t load this content"
 
@@ -17355,6 +17860,10 @@ msgstr "Loading prompt…"
 #. js-lingui-explicit-id
 msgid "session.dock.parentSession"
 msgstr "Parent session"
+
+#. js-lingui-explicit-id
+msgid "session.execution.attachments"
+msgstr "Attachments ({count})"
 
 #. js-lingui-explicit-id
 msgid "session.execution.background"
@@ -18056,10 +18565,6 @@ msgid "session.process.records"
 msgstr "Process history"
 
 #. js-lingui-explicit-id
-msgid "session.process.resultUnavailable"
-msgstr "The full task result is not available. The original notification is shown."
-
-#. js-lingui-explicit-id
 msgid "session.process.statistics"
 msgstr "{steps} steps · {calls} tool calls"
 
@@ -18142,6 +18647,10 @@ msgstr "Ended"
 #. js-lingui-explicit-id
 msgid "session.progress.expand"
 msgstr "Expand"
+
+#. js-lingui-explicit-id
+msgid "session.progress.inactive"
+msgstr "{activity, select, waiting {Waiting for you} paused {Paused} idle {Unfinished} other {Status unknown}}"
 
 #. js-lingui-explicit-id
 msgid "session.progress.needsAttention"
@@ -19332,6 +19841,10 @@ msgid "settings.browser.data"
 msgstr "Browser data"
 
 #. js-lingui-explicit-id
+msgid "settings.browser.destination"
+msgstr "Save to"
+
+#. js-lingui-explicit-id
 msgid "settings.browser.import.action"
 msgstr "Import"
 
@@ -19482,6 +19995,10 @@ msgstr "Control Profile"
 #. js-lingui-explicit-id
 msgid "settings.catalog.controlProfile.searchTerms"
 msgstr "control profile | guarded | autonomous | full access"
+
+#. js-lingui-explicit-id
+msgid "settings.catalog.digitalTwin.searchTerms"
+msgstr "prediction | next input | writing | digital twin"
 
 #. js-lingui-explicit-id
 msgid "settings.catalog.email.description"
@@ -20398,6 +20915,66 @@ msgstr "On"
 #. js-lingui-explicit-id
 msgid "settings.email.state.paused"
 msgstr "Paused"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.dependencyUnavailable"
+msgstr "Required feature unavailable"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.description"
+msgstr "Try features still in development."
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.empty"
+msgstr "No experimental features available."
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.live"
+msgstr "Applies to the next action after saving"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.loadFailed"
+msgstr "Couldn't load experimental features."
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.loading"
+msgstr "Loading…"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.notInstalled"
+msgstr "Not installed"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.pending"
+msgstr "Saved. Restart to apply."
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.restart"
+msgstr "Requires restart"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.retry"
+msgstr "Retry"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.saveFailed"
+msgstr "Couldn't confirm changes. Your draft is kept."
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.searchTerms"
+msgstr "experimental | features | kanban | boss | lattice | preview"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.title"
+msgstr "Experimental features"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.unsaved"
+msgstr "Not saved"
+
+#. js-lingui-explicit-id
+msgid "settings.experiments.unselected"
+msgstr "Unavailable here"
 
 #. js-lingui-explicit-id
 msgid "settings.general.activityDisplay.balanced"
@@ -22488,6 +23065,18 @@ msgid "settings.models.advanced.title"
 msgstr "Advanced model assignments"
 
 #. js-lingui-explicit-id
+msgid "settings.models.common.description"
+msgstr "Choose additional models for quick access. Recent models appear automatically. All available models remain searchable."
+
+#. js-lingui-explicit-id
+msgid "settings.models.common.title"
+msgstr "Common models"
+
+#. js-lingui-explicit-id
+msgid "settings.models.common.toggle"
+msgstr "Include {model} in common models"
+
+#. js-lingui-explicit-id
 msgid "settings.models.connectProvider"
 msgstr "Connect provider"
 
@@ -22502,18 +23091,6 @@ msgstr "Choose defaults for new sessions and specialist roles. Project settings 
 #. js-lingui-explicit-id
 msgid "settings.models.page.title"
 msgstr "Models"
-
-#. js-lingui-explicit-id
-msgid "settings.models.quickSwitcher.description"
-msgstr "Pick the connected models that appear in model switchers and command shortcuts."
-
-#. js-lingui-explicit-id
-msgid "settings.models.quickSwitcher.title"
-msgstr "Quick switcher models"
-
-#. js-lingui-explicit-id
-msgid "settings.models.quickSwitcher.toggle"
-msgstr "Include {model} in quick switcher"
 
 #. js-lingui-explicit-id
 msgid "settings.models.repair"
@@ -23168,8 +23745,12 @@ msgid "settings.providers.accounts.search"
 msgstr "Search connected accounts"
 
 #. js-lingui-explicit-id
-msgid "settings.providers.addService"
-msgstr "Add model service"
+msgid "settings.providers.addCustom"
+msgstr "Add custom model API"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.addThirdParty"
+msgstr "Add third-party provider"
 
 #. js-lingui-explicit-id
 msgid "settings.providers.back"
@@ -23222,6 +23803,142 @@ msgstr "Connection saved. Could not refresh the account."
 #. js-lingui-explicit-id
 msgid "settings.providers.connection.title"
 msgstr "Connect {provider}"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.addModel"
+msgstr "Add model"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.context"
+msgstr "Context window (tokens)"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.create"
+msgstr "Create provider"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.endpoint"
+msgstr "API base URL"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.endpointPlaceholder"
+msgstr "https://gateway.example.com/v1"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.existingKey"
+msgstr "Leave empty to keep the existing key."
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.id"
+msgstr "Provider ID"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.idPlaceholder"
+msgstr "my-gateway"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.image"
+msgstr "Image input"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.key"
+msgstr "API key"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.keyPlaceholder"
+msgstr "Optional"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.modelID"
+msgstr "Model ID"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.modelNumber"
+msgstr "Model {number}"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.modelPlaceholder"
+msgstr "model-id"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.models"
+msgstr "Models"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.name"
+msgstr "Display name"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.namePlaceholder"
+msgstr "My gateway"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.output"
+msgstr "Maximum output (tokens)"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol"
+msgstr "API protocol"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol.anthropic"
+msgstr "Anthropic Messages"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol.chat"
+msgstr "OpenAI Chat Completions"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.protocol.responses"
+msgstr "OpenAI Responses"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.reasoning"
+msgstr "Reasoning"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.removeModel"
+msgstr "Remove model {number}"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.retry"
+msgstr "Continue setup"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.saved"
+msgstr "Provider configuration saved. Retry to finish storing credentials or refreshing the list."
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.title"
+msgstr "Custom model API"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.tools"
+msgstr "Tool calling"
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.capacity"
+msgstr "Enter positive whole numbers for the model's context and output limits."
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.duplicate"
+msgstr "Each model ID must be unique within this provider."
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.endpoint"
+msgstr "Enter a valid HTTP or HTTPS base URL."
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.id"
+msgstr "Use 2–64 lowercase letters, numbers, dots, hyphens or underscores for the provider ID."
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.model"
+msgstr "Enter at least one non-empty model ID."
+
+#. js-lingui-explicit-id
+msgid "settings.providers.custom.validation.taken"
+msgstr "This provider ID is already in use. Choose another ID."
 
 #. js-lingui-explicit-id
 msgid "settings.providers.empty.description"
@@ -25219,6 +25936,38 @@ msgstr "Location unavailable"
 msgid "task.location.useFiles"
 msgstr "Use these files"
 
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.addToChat"
+msgstr "Add to chat"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.close"
+msgstr "Close"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.copy"
+msgstr "Copy"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.copyFailed"
+msgstr "Couldn't copy the selection."
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.failed"
+msgstr "Text action failed"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.loading"
+msgstr "Working…"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.retry"
+msgstr "Retry"
+
+#. Runtime Lingui descriptors for the text-selection toolbar.
+msgid "textSelection.toolbar"
+msgstr "Selection actions"
+
 #. js-lingui-explicit-id
 msgid "tool.computer.accessibility"
 msgstr "Accessibility"
@@ -26092,6 +26841,10 @@ msgid "tool.title.pathwayWrite"
 msgstr "Write Pathway"
 
 #. ── Tool trigger titles ────────────────────────────────────────────
+msgid "tool.title.pause-session"
+msgstr "Pause session"
+
+#. ── Tool trigger titles ────────────────────────────────────────────
 msgid "tool.title.plan"
 msgstr "Manage research plan"
 
@@ -26368,6 +27121,10 @@ msgid "tool.title.wiki"
 msgstr "Manage research knowledge"
 
 #. ── Tool trigger titles ────────────────────────────────────────────
+msgid "tool.title.workbench-view"
+msgstr "Manage resource views"
+
+#. ── Tool trigger titles ────────────────────────────────────────────
 msgid "tool.title.worktrees"
 msgstr "View isolated workspaces"
 
@@ -26604,6 +27361,10 @@ msgid "ui.errorCard.detailsTitle"
 msgstr "Error details"
 
 #. js-lingui-explicit-id
+msgid "ui.errorCard.showDetails"
+msgstr "View details"
+
+#. js-lingui-explicit-id
 msgid "ui.errorCard.toolInput"
 msgstr "Tool input"
 
@@ -26751,6 +27512,30 @@ msgstr "Generation failed"
 msgid "ui.mediaGeneration.generating"
 msgstr "Generating media"
 
+#. countdown always belongs to a numbered attempt.
+msgid "ui.recovery.countdownAttempt"
+msgstr "Retry {attempt} · Automatically retrying in {seconds}s"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.failed"
+msgstr "Request failed"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.reconnect"
+msgstr "Reconnect"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.retryNow"
+msgstr "Retry now"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.selectModel"
+msgstr "Choose model"
+
+#. js-lingui-explicit-id
+msgid "ui.recovery.starting"
+msgstr "Preparing to retry"
+
 #. js-lingui-explicit-id
 msgid "ui.resource.close"
 msgstr "Close preview"
@@ -26852,10 +27637,6 @@ msgid "ui.turnChangeSummary.title"
 msgstr "Changed {fileCount, plural, one {# file} other {# files}}"
 
 #. js-lingui-explicit-id
-msgid "ui.turnChangeSummary.undo"
-msgstr "Undo"
-
-#. js-lingui-explicit-id
 msgid "ui.userMessage.markdown"
 msgstr "Markdown"
 
@@ -26872,6 +27653,10 @@ msgid "welcome.blocks.help"
 msgstr "Left and right move, Up rotates, Down lowers and Space drops. Hold left or right to repeat. On touch, drag sideways continuously, tap to rotate, and swipe down to drop."
 
 #. js-lingui-explicit-id
+msgid "welcome.blocks.helpTouch"
+msgstr "Drag sideways to move, tap to rotate, and swipe down to drop. A held drag keeps moving."
+
+#. js-lingui-explicit-id
 msgid "welcome.blocks.name"
 msgstr "Falling blocks"
 
@@ -26884,12 +27669,20 @@ msgid "welcome.blocks.ready"
 msgstr "Click to play · ↑ rotate · Space drop"
 
 #. js-lingui-explicit-id
+msgid "welcome.blocks.readyTouch"
+msgstr "Tap to play · Slide to move"
+
+#. js-lingui-explicit-id
 msgid "welcome.blocks.score"
 msgstr "{score} points · {lines} lines"
 
 #. js-lingui-explicit-id
 msgid "welcome.common.continue"
 msgstr "Click to continue"
+
+#. js-lingui-explicit-id
+msgid "welcome.common.continueTouch"
+msgstr "Tap to continue"
 
 #. js-lingui-explicit-id
 msgid "welcome.common.keyboardHelp"
@@ -26908,12 +27701,20 @@ msgid "welcome.common.statusControl"
 msgstr "Click to play or pause. Escape pauses; R restarts."
 
 #. js-lingui-explicit-id
+msgid "welcome.common.statusControlTouch"
+msgstr "Tap to play or pause."
+
+#. js-lingui-explicit-id
 msgid "welcome.common.subtitle"
 msgstr "From a spark to something real. What will you create?"
 
 #. js-lingui-explicit-id
 msgid "welcome.common.title"
 msgstr "Bring your ideas to life."
+
+#. js-lingui-explicit-id
+msgid "welcome.common.touchHelp"
+msgstr "Play continues when you move focus away."
 
 #. js-lingui-explicit-id
 msgid "welcome.common.unavailable"
@@ -26934,6 +27735,10 @@ msgstr "Aircraft playfield"
 #. js-lingui-explicit-id
 msgid "welcome.flight.help"
 msgstr "Move the pointer or use arrow keys to steer. Click or press Space to start automatic fire. Avoid collisions; missed enemies break your combo. Collect ammunition for ten seconds of triple fire, a bubble for one protected hit, or a heart supply box to repair."
+
+#. js-lingui-explicit-id
+msgid "welcome.flight.helpTouch"
+msgstr "Drag to steer and touch to start automatic fire. Avoid collisions; missed enemies break your combo. Collect ammunition for ten seconds of triple fire, a bubble for one protected hit, or a heart supply box to repair."
 
 #. js-lingui-explicit-id
 msgid "welcome.flight.name"
@@ -26964,6 +27769,10 @@ msgid "welcome.flight.ready"
 msgstr "Move to steer · Click to fly"
 
 #. js-lingui-explicit-id
+msgid "welcome.flight.readyTouch"
+msgstr "Drag to steer · Tap to fly"
+
+#. js-lingui-explicit-id
 msgid "welcome.flight.received.bonus"
 msgstr "Full health · +{points}"
 
@@ -26992,6 +27801,10 @@ msgid "welcome.slingshot.help"
 msgstr "Pull the courier back and release to topple the guards. Break supports to bring down the structure. Left and right aim, up and down set power, Space launches. Escape cancels the pull."
 
 #. js-lingui-explicit-id
+msgid "welcome.slingshot.helpTouch"
+msgstr "Drag the courier back and release to topple the guards. Break supports to bring down the structure."
+
+#. js-lingui-explicit-id
 msgid "welcome.slingshot.lost"
 msgstr "Try again"
 
@@ -27002,6 +27815,10 @@ msgstr "Pixel slingshot"
 #. js-lingui-explicit-id
 msgid "welcome.slingshot.ready"
 msgstr "Level {level} · Pull back and release · {shots} shots"
+
+#. js-lingui-explicit-id
+msgid "welcome.slingshot.readyTouch"
+msgstr "Level {level} · Drag back and release · {shots} shots"
 
 #. js-lingui-explicit-id
 msgid "welcome.slingshot.score"
@@ -27020,12 +27837,20 @@ msgid "welcome.stack.help"
 msgstr "Click or press Space to stack the moving floor. Line up the edges."
 
 #. js-lingui-explicit-id
+msgid "welcome.stack.helpTouch"
+msgstr "Tap to stack the moving floor. Line up the edges."
+
+#. js-lingui-explicit-id
 msgid "welcome.stack.name"
 msgstr "Tiny tower"
 
 #. js-lingui-explicit-id
 msgid "welcome.stack.ready"
 msgstr "Click to drop"
+
+#. js-lingui-explicit-id
+msgid "welcome.stack.readyTouch"
+msgstr "Tap to drop"
 
 #. js-lingui-explicit-id
 msgid "welcome.stack.result"

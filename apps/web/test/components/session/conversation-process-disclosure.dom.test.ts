@@ -26,17 +26,27 @@ test("continuous reasoning with changing or missing item IDs has one keyboard di
   expect(await page.locator("[data-reasoning-part]").allTextContents()).toEqual(
     Array.from({ length: 8 }, (_, index) => `Summary paragraph ${index}`),
   )
-  await page.waitForFunction(
-    () => !document.querySelector('[data-slot="process-reasoning-panel"][data-motion-changing]'),
-  )
-  const fragmentGaps = await page
-    .locator("[data-reasoning-part]")
-    .evaluateAll((parts) =>
-      parts
-        .slice(1)
-        .map((part, index) => part.getBoundingClientRect().top - parts[index].getBoundingClientRect().bottom),
+  await page.waitForFunction(() => !document.querySelector("[data-motion-changing]"))
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+        .map((animation) => animation.finished.catch(() => undefined)),
     )
-  for (const gap of fragmentGaps) expect(Math.abs(gap - 8)).toBeLessThanOrEqual(1)
+  })
+  await frames()
+  const fragmentGaps = await page.locator("[data-reasoning-part]").evaluateAll((parts) =>
+    parts.slice(1).map((part, index) => ({
+      gap: part.getBoundingClientRect().top - parts[index].getBoundingClientRect().bottom,
+      current: part.getAttribute("data-reasoning-part"),
+      previous: parts[index].getAttribute("data-reasoning-part"),
+      sameParent: part.parentElement === parts[index].parentElement,
+    })),
+  )
+  for (const fragment of fragmentGaps)
+    expect(Math.abs(fragment.gap - 8), JSON.stringify(fragmentGaps)).toBeLessThanOrEqual(1)
   const ids = await page
     .locator('[data-slot="process-reasoning-detail"]')
     .evaluateAll((panels) => panels.map((panel) => panel.id))
@@ -68,16 +78,16 @@ test("parent and batch disclosures preserve independent choices and tool inspect
   expect(await batches.last().getAttribute("aria-expanded")).toBe("false")
   expect(await page.locator('[data-slot="activity-step-trigger"]').count()).toBe(0)
   await batches.last().press("Enter")
-  const tool = page.locator('[data-slot="activity-step-trigger"]').first()
+  const tool = page.locator('[data-part-id="many-19"] [data-slot="activity-step-trigger"]')
   await tool.waitFor()
   expect(await tool.textContent()).toContain("pwd")
   expect(await tool.textContent()).not.toContain("Check the project directory")
   await tool.click()
   expect(await page.evaluate(() => window.__processSelection)).toMatchObject({
     sessionID: "session",
-    messageID: "work",
-    partID: "command-0",
-    callID: "command-0",
+    messageID: "more",
+    partID: "many-19",
+    callID: "many-19",
   })
   expect(await page.getByRole("dialog").count()).toBe(0)
   await trigger.press("Enter")
@@ -145,14 +155,44 @@ test("cold process disclosure keeps a bounded reading window while tool bodies a
   expect(await page.evaluate(() => window.__conversationProcess.retained())).toBeLessThan(8)
   const contraction = await page.evaluate(async () => {
     const pending = document.querySelector<HTMLElement>('[data-part-id="cold-prose"]')!
+    const row = pending.closest("[data-display-row]")!
     const before = pending.getBoundingClientRect().height
-    document.querySelector<HTMLButtonElement>('[data-slot="turn-process-trigger"]')!.click()
-    for (let frame = 0; frame < 8; frame++) await new Promise(requestAnimationFrame)
-    return { before, during: pending.getBoundingClientRect().height, connected: pending.isConnected }
+    const animate = Element.prototype.animate
+    const animations: Animation[] = []
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options)
+      if (this === row) {
+        animation.pause()
+        animation.currentTime = Number(animation.effect!.getTiming().duration) / 2
+        animations.push(animation)
+      }
+      return animation
+    }
+    try {
+      document.querySelector<HTMLButtonElement>('[data-slot="turn-process-trigger"]')!.click()
+      await new Promise(requestAnimationFrame)
+      const during = pending.getBoundingClientRect().height
+      const connected = pending.isConnected
+      const resizing = animations.some(
+        (animation) =>
+          animation.effect instanceof KeyframeEffect &&
+          animation.effect.getKeyframes().some((frame) => "height" in frame || "minHeight" in frame),
+      )
+      for (const animation of animations) animation.finish()
+      await new Promise(requestAnimationFrame)
+      await new Promise(requestAnimationFrame)
+      return { before, during, connected, resizing, captured: animations.length, removed: !pending.isConnected }
+    } finally {
+      Element.prototype.animate = animate
+      for (const animation of animations) if (animation.playState !== "finished") animation.finish()
+    }
   })
+  expect(contraction.captured).toBe(1)
+  expect(contraction.resizing).toBe(false)
   expect(contraction.connected).toBe(true)
   expect(contraction.during).toBeGreaterThan(0)
-  expect(contraction.during).toBeLessThan(contraction.before - 2)
+  expect(contraction.during).toBeCloseTo(contraction.before, 1)
+  expect(contraction.removed).toBe(true)
   await parent.press("Enter")
   await page.waitForFunction(() => !document.querySelector("[data-motion-changing]"))
   expect(await page.locator('[data-part-id="cold-prose"]').count()).toBe(1)
@@ -169,9 +209,8 @@ test.each(["initial", "reversed"])(
       window.__conversationProcess.complete()
       window.__conversationProcess.prependTurns(80)
       window.__conversationProcess.reading(true)
-      const scroller = document.querySelector<HTMLElement>("[data-scroller]")!
-      scroller.scrollTop = scroller.scrollHeight
     })
+    await page.locator("[data-outside-control]").scrollIntoViewIfNeeded()
     const parent = page.locator('[data-slot="turn-process-trigger"]').last()
     await parent.waitFor()
     if ((await parent.getAttribute("aria-expanded")) === "true") await parent.click()
@@ -232,7 +271,7 @@ test.each(["initial", "reversed"])(
   },
 )
 
-test("manual disclosure animates only its connected mount and releases it on collapse", async () => {
+test("manual disclosure fades only its connected mount and releases it on collapse", async () => {
   await page.goto(url)
   await page.getByText("I will check the project first.", { exact: true }).waitFor()
   const batch = page.locator('[data-component="conversation-activity"] > button').first()
@@ -261,12 +300,13 @@ test("manual disclosure animates only its connected mount and releases it on col
       }
       return media
     }
-    const calls: { connected: boolean; height: number[] }[] = []
+    const calls: { connected: boolean; resizing: boolean; opacity: number[] }[] = []
     Element.prototype.animate = function (frames, options) {
       if (this.matches('[data-slot="activity-batch-content"]'))
         calls.push({
           connected: this.isConnected,
-          height: Array.isArray(frames) ? frames.map((frame) => parseFloat(String(frame.height))) : [],
+          resizing: Array.isArray(frames) && frames.some((frame) => frame.height !== undefined),
+          opacity: Array.isArray(frames) ? frames.map((frame) => Number(frame.opacity)) : [],
         })
       return animate.call(this, frames, options)
     }
@@ -297,10 +337,11 @@ test("manual disclosure animates only its connected mount and releases it on col
   })
   expect(result.calls.map((call) => call.connected)).toEqual([true, true, true])
   for (const call of result.calls) {
-    expect(call.height).toHaveLength(2)
-    expect(call.height.every(Number.isFinite)).toBe(true)
-    expect(Math.max(...call.height)).toBeGreaterThan(0)
-    expect(Math.min(...call.height)).toBe(0)
+    expect(call.resizing).toBe(false)
+    expect(call.opacity).toHaveLength(2)
+    expect(call.opacity.every(Number.isFinite)).toBe(true)
+    expect(Math.max(...call.opacity)).toBe(1)
+    expect(Math.min(...call.opacity)).toBeLessThan(1)
   }
   expect(result.open).toBe("true")
   expect(result.mounted).toBe(true)
@@ -309,7 +350,7 @@ test("manual disclosure animates only its connected mount and releases it on col
   expect(result.reopenedListeners).toBe(result.openedListeners)
 }, 30000)
 
-test("manual parent disclosure owns bounded space motion without replacing the answer", async () => {
+test("manual parent disclosure fades its rows without replacing the answer", async () => {
   await page.goto(url)
   await page.getByText("I will check the project first.", { exact: true }).waitFor()
   await page.evaluate(() => {
@@ -321,10 +362,10 @@ test("manual parent disclosure owns bounded space motion without replacing the a
     const parent = document.querySelector<HTMLButtonElement>('[data-slot="turn-process-trigger"]')!
     const answer = document.querySelector('[data-part-id="answer"]')
     const animate = Element.prototype.animate
-    const space: number[][] = []
+    const opacity: number[][] = []
     Element.prototype.animate = function (frames, options) {
       if (this.matches("[data-display-row]") && Array.isArray(frames))
-        space.push(frames.map((frame) => parseFloat(String(frame.height))))
+        opacity.push(frames.map((frame) => parseFloat(String(frame.opacity))))
       return animate.call(this, frames, options)
     }
     const settle = async (count = 36) => {
@@ -338,7 +379,7 @@ test("manual parent disclosure owns bounded space motion without replacing the a
       parent.click()
       await settle()
       return {
-        space,
+        opacity,
         open: parent.getAttribute("aria-expanded"),
         activities: document.querySelectorAll('[data-row-kind="activity"]').length,
         sameAnswer: answer === document.querySelector('[data-part-id="answer"]'),
@@ -348,8 +389,8 @@ test("manual parent disclosure owns bounded space motion without replacing the a
       Element.prototype.animate = animate
     }
   })
-  expect(result.space.length).toBeGreaterThan(0)
-  expect(result.space.every((frames) => frames.length === 2 && frames.every(Number.isFinite))).toBe(true)
+  expect(result.opacity.length).toBeGreaterThan(0)
+  expect(result.opacity.every((frames) => frames.length === 2 && frames.every(Number.isFinite))).toBe(true)
   expect(result.open).toBe("true")
   expect(result.activities).toBe(2)
   expect(result.sameAnswer).toBe(true)

@@ -16,10 +16,11 @@
     "./cli/debug": "./src/cli/debug.ts",
     "./config-schema": "./src/config-schema.ts",
     "./component": "./src/component.ts",
-    "./http": "./src/http.ts"
+    "./http": "./src/http.ts",
+    "./features": "./src/features.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "bun ../testing/script/test-ci.ts",
     "build": "bun ../../script/build-workspace.ts packages/lsp",
     "test:ci": "bun ../testing/script/test-ci.ts",
@@ -29,11 +30,11 @@
     "@ericsanchezok/synergy-harness": "workspace:*",
     "@ericsanchezok/synergy-local-runtime": "workspace:*",
     "@ericsanchezok/synergy-util": "workspace:*",
-    "@hono/standard-validator": "^0.2.0",
+    "@hono/standard-validator": "0.4.0",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
-    "vscode-jsonrpc": "8.2.1",
-    "vscode-languageserver-types": "3.17.5",
+    "vscode-jsonrpc": "9.0.3",
+    "vscode-languageserver-types": "3.18.4",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -41,7 +42,6 @@
     "@tsconfig/bun": "catalog:",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
-    "@typescript/native-preview": "catalog:",
     "typescript": "catalog:"
   },
   "peerDependencies": {
@@ -65,6 +65,20 @@
     "export": "lsp",
     "requires": {
       "local-runtime": "1.1.26"
+    },
+    "features": {
+      "kind": "product",
+      "definitions": [
+        {
+          "id": "lsp",
+          "owner": "lsp",
+          "maturity": "stable",
+          "activation": "restart",
+          "name": "Lsp",
+          "description": "Provide lsp capabilities.",
+          "component": "lsp"
+        }
+      ]
     }
   }
 }

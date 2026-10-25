@@ -6,32 +6,48 @@
 - **Systemic** — missed safeguards.
 - **Costly**.
 
-Otherwise, test.
-
-## Placement
-
-Rationale: `docs/decisions/`.
-
 ## Format
 
-`NNNN-kebab-case-title.md` sections:
+`NNNN-kebab-case-title.md`:
 
-- **Executive summary** — failure, cause, escaped safeguard, lesson.
-- **Summary** — failure details.
-- **Timeline** — observations and timing.
-- **Root cause** — mechanism and missing safeguards.
-- **Guardrails** — linked tests, documentation and gates.
-- **Lessons** — durable takeaways.
+- **Executive summary** — failure, cause, lesson.
+- **Summary** — details.
+- **Timeline** — observations.
+- **Root cause** — missing safeguards.
+- **Guardrails** — tests, docs, gates.
+- **Lessons** — takeaways.
 
 ## Index
+
+- [0090](0090-provider-recovery-stream-lifetime.md)
+
+- [0089](0089-session-observation-hydrated-unrequested-history.md)
+
+- [0088](0088-storage-admission-misclassified-as-session-preparation.md)
+
+- [0087](0087-browser-view-completed-without-presentation.md)
+
+- [0086](0086-loop-failure-state-divergence.md)
+
+- [0085](0085-cross-scope-status-snapshot-resurrected-busy.md)
+
+- [0084](0084-replaced-directory-checkpoint-blocked-rebind.md)
+
+- [0083](0083-blueprint-blockers-could-not-pause.md)
+
+- [0082](0082-performance-evidence-and-failure-retention.md)
+
+- [0081](0081-browser-navigation-timeouts.md)
+
+- [0080](0080-virtual-process-disclosure-demand.md)
 
 - [0079](0079-remount-and-confirmed-selection.md)
 
 - [0078](0078-cold-navigation-migration-admission.md)
 
-- [0074: Agenda Home origin](0074-agenda-home-origin-blocked-session-creation.md)
+- [0074: Agenda origin](0074-agenda-home-origin-blocked-session-creation.md)
 
-- [0072: Native watcher concurrency](0072-native-watcher-exception-concurrency.md)
+- [0072: Watcher concurrency](0072-native-watcher-exception-concurrency.md)
 
 - [0071: Cold hydration](0071-cold-conversation-hydration-motion.md)
 
@@ -143,6 +159,6 @@ Rationale: `docs/decisions/`.
 
 - [0037: Mount identity](0037-mount-number-invalidated-directory.md)
 
-## History rules
+## History
 
-Preserve history; append corrections.
+Only append corrections.

@@ -1,6 +1,9 @@
 import type { StoreOptions } from "../../src/storage/sql-contract"
 
 export const POSTGRES_TEST_FILES = [
+  "test/session/rollout-maintenance.test.ts",
+  "test/session/rollout-journal.test.ts",
+  "test/session/rollout-events.test.ts",
   "test/tool/lazy-catalog.test.ts",
   "test/scope/migration-empty.test.ts",
   "test/migration/empty-input.test.ts",
@@ -12,6 +15,7 @@ export const POSTGRES_TEST_FILES = [
   "test/workspace/catalog-retirement.test.ts",
   "test/environment/provider-request-maintenance.test.ts",
   "test/storage/artifact-pack.test.ts",
+  "test/storage/artifact-subtree.test.ts",
   "test/storage/object-artifacts.test.ts",
   "test/storage/local-content.test.ts",
   "test/storage/backend-selection.test.ts",

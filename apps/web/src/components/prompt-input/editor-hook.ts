@@ -7,6 +7,7 @@ import {
   DEFAULT_PROMPT,
   type NoteAttachmentPart,
   type Prompt,
+  type QuoteAttachmentPart,
   type SessionAttachmentPart,
   type UploadedAttachmentPart,
   isPromptEqual,
@@ -30,6 +31,7 @@ type PromptEditorInput = {
   uploadedAttachments: Accessor<UploadedAttachmentPart[]>
   noteAttachments: Accessor<NoteAttachmentPart[]>
   sessionAttachments: Accessor<SessionAttachmentPart[]>
+  quoteAttachments: Accessor<QuoteAttachmentPart[]>
   store: PromptInputStore
   setStore: SetStoreFunction<PromptInputStore>
   atOnInput: (query: string) => void
@@ -202,7 +204,8 @@ export function usePromptEditor(input: PromptEditorInput) {
       !hasNonText &&
       attachments.length === 0 &&
       input.noteAttachments().length === 0 &&
-      input.sessionAttachments().length === 0
+      input.sessionAttachments().length === 0 &&
+      input.quoteAttachments().length === 0
 
     if (shouldReset) {
       input.setStore("popover", null)
@@ -241,13 +244,24 @@ export function usePromptEditor(input: PromptEditorInput) {
       input.setStore("savedPrompt", null)
     }
 
-    prompt.set([...rawParts, ...attachments, ...input.noteAttachments(), ...input.sessionAttachments()], cursorPosition)
+    prompt.set(
+      [
+        ...rawParts,
+        ...attachments,
+        ...input.noteAttachments(),
+        ...input.sessionAttachments(),
+        ...input.quoteAttachments(),
+      ],
+      cursorPosition,
+    )
     input.queueScroll()
   }
 
   const setRangeEdge = (range: Range, edge: "start" | "end", offset: number) => {
+    const editor = input.editor()
+    if (!editor) return
     let remaining = offset
-    const nodes = Array.from(input.editor()?.childNodes ?? [])
+    const nodes = Array.from(editor.childNodes)
 
     for (const node of nodes) {
       const length = getNodeLength(node)
@@ -271,6 +285,8 @@ export function usePromptEditor(input: PromptEditorInput) {
 
       remaining -= length
     }
+    if (edge === "start") range.setStart(editor, nodes.length)
+    if (edge === "end") range.setEnd(editor, nodes.length)
   }
 
   const addPart = (part: ContentPart) => {

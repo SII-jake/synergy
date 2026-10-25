@@ -1,3 +1,5 @@
+import solid from "babel-preset-solid"
+import typescript from "@babel/preset-typescript"
 import { afterAll, afterEach, expect, mock, test } from "bun:test"
 import { plugin } from "bun"
 import { transformAsync } from "@babel/core"
@@ -16,9 +18,10 @@ await plugin({
     build.onLoad({ filter: /\.tsx$/ }, async ({ path }) => ({
       contents: (await transformAsync(await Bun.file(path).text(), {
         filename: path,
+        parserOpts: { plugins: ["jsx"] },
         presets: [
-          [import.meta.resolve("babel-preset-solid"), { generate: "dom" }],
-          [import.meta.resolve("@babel/preset-typescript"), { isTSX: true, allExtensions: true }],
+          [solid, { generate: "dom" }],
+          [typescript, { ignoreExtensions: true, onlyRemoveTypeImports: false }],
         ],
         sourceMaps: "inline",
       }))!.code!,
@@ -159,6 +162,7 @@ mock.module("../../../src/context/sdk", () => ({
 
 const { ExecutionProvider, useExecution } = await import("../../../src/context/execution")
 const { TaskDetailsPopover } = await import("../../../src/components/execution/popover")
+const { ExecutionPreparation } = await import("../../../src/components/execution/preparation")
 const { SessionTaskDetails } = await import("../../../src/components/execution/session-task-details")
 const { EvidenceBlock } = await import("../../../src/components/execution/block")
 const { configureClipboard } = await import("@ericsanchezok/synergy-ui/clipboard")
@@ -359,6 +363,48 @@ afterEach(() => {
   sourceReads.length = 0
 })
 
+test("preparation shows actual units, preserves the previous summary notice and offers retry on failure", () => {
+  const [progress, advance] = createSignal<{
+    stage: "metadata" | "messages" | "parts"
+    prepared: number
+    total?: number
+  }>({ stage: "metadata", prepared: 0 })
+  const [error, fail] = createSignal(false)
+  const [loading, prepare] = createSignal(true)
+  let retries = 0
+  const root = mount(() =>
+    createComponent(ExecutionPreparation, {
+      get loading() {
+        return loading()
+      },
+      get error() {
+        return error()
+      },
+      get progress() {
+        return progress()
+      },
+      retained: true,
+      retry: () => {
+        retries++
+      },
+    }),
+  )
+  expect(root.querySelector('[role="status"]')?.textContent).toContain("Preparing execution records")
+  advance({ stage: "messages", prepared: 12, total: 40 })
+  expect(root.textContent).toContain("12 of 40 messages processed")
+  advance({ stage: "parts", prepared: 32 })
+  expect(root.textContent).toContain("current message: 32 content records processed")
+  expect(root.textContent).not.toContain("%")
+  expect(root.textContent).toContain("previous complete summary")
+  prepare(false)
+  fail(true)
+  expect(root.textContent).toContain("Could not load execution records")
+  root.querySelector<HTMLButtonElement>("button")!.click()
+  expect(retries).toBe(1)
+  fail(false)
+  expect(root.querySelector('[role="status"]')).toBeNull()
+})
+
 test("dashboard selection links the source browser while retaining latest context and accumulated metrics", async () => {
   const host = mount(() =>
     createComponent(ContextWorkbenchContent, {
@@ -514,14 +560,16 @@ test("task details remain reachable without execution support; supported summari
   expect(document.querySelector(".execution-popover")?.textContent).toContain("US$0.0076")
   expect(document.querySelector(".execution-task-row")?.textContent).toContain("Read project notes")
   document.querySelector<HTMLButtonElement>(".execution-task-row .execution-row-main")!.click()
-  expect(opened).toEqual([{ id: "context", options: { init: { state: { runID: undefined, nodeID: "child-node" } } } }])
+  expect(opened).toEqual([
+    { id: "trajectory", options: { init: { state: { runID: undefined, nodeID: "child-node" } } } },
+  ])
   expect(document.querySelector(".execution-trigger")?.getAttribute("aria-expanded")).toBe("false")
   document.querySelector<HTMLButtonElement>(".execution-trigger")!.click()
   await flush()
   document.querySelector<HTMLButtonElement>(".execution-identity-action")!.click()
   await flush()
   document.querySelector<HTMLButtonElement>(".execution-options .execution-menu-action")!.click()
-  expect(opened.at(-1)).toEqual({ id: "context", options: undefined })
+  expect(opened.at(-1)).toEqual({ id: "trajectory", options: undefined })
 })
 
 test("summary load failures expose a working retry rather than a success placeholder", async () => {

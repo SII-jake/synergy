@@ -1,3 +1,4 @@
+import type { CurrentTurnChanges } from "@ericsanchezok/synergy-sdk/client"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import path from "node:path"
@@ -10,6 +11,7 @@ type SnapshotVersion = { epoch: string; seq: number }
 type ScopeState = [
   {
     status: string
+    currentTurnChanges: Record<string, CurrentTurnChanges | undefined>
     session: Array<{ id: string; workspace?: { path: string; generation: number }; time?: { updated?: number } }>
     workspaces: Array<{ id: string; revision: number }>
     path: { workspace?: { path: string; generation: number } }
@@ -20,6 +22,7 @@ type ScopeState = [
 ]
 
 type ScopeApi = {
+  loadCurrentTurn(key: string, sessionID: string): Promise<void>
   retainScopeState(key: string): { state: ScopeState; release(): void }
   ensureScopeState(key: string): ScopeState
   peekScopeState(key: string): ScopeState | undefined
@@ -52,7 +55,15 @@ type Fixture = {
     connect(): void
     setPending(key: string, questions: unknown[], permissions: unknown[]): void
     waitForReplay(key: string): Promise<void>
-    completeReplay(key: string): void
+    completeReplay(
+      key: string,
+      events?: Array<{ type: string; properties: Record<string, unknown>; seq: number }>,
+    ): void
+    waitForTurn(): Promise<void>
+    completeTurn(data: CurrentTurnChanges, version: SnapshotVersion): void
+    holdStatuses(): void
+    waitForStatusRequest(count?: number): Promise<void>
+    completeStatuses(data: Record<string, unknown>, version: SnapshotVersion): void
     watchPeek(key: string, sink: (state: ScopeState | undefined) => void): () => void
     resolveEntry(sessionID: string): { tone?: string; pulse?: boolean }
   }
@@ -71,6 +82,10 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
     import { createSignal } from "solid-js"
     export const requests = []
     export const replays = []
+    export const turnRequests = []
+    export const statusRequests = []
+    let statusesHeld = false
+    export const holdStatuses = () => { statusesHeld = true }
     const pending = new Map()
     const [connected, setConnected] = createSignal(false)
     export const connect = () => setConnected(true)
@@ -84,12 +99,12 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
         scope: { bootstrapCore: () => (options.scopeID === "home" || options.scopeID.startsWith("background.")) ? ok({scopeID:options.scopeID,provider:{all:[]},agent:[],config:{}}) : new Promise(resolve => requests.push({key:options.scopeID,resolve,done:false})) },
         permission: {list:()=>stamped(pending.get(options.scopeID)?.permissions??[])}, question: {list:()=>stamped(pending.get(options.scopeID)?.questions??[])},
         event:{replay:({since})=>new Promise(resolve=>replays.push({key:options.scopeID,since,resolve,done:false}))},
-        session:{list:()=>ok({total:0,data:[]}),inbox:()=>ok([])},
+        session:{files:{current:()=>new Promise(resolve=>turnRequests.push(resolve))},list:()=>ok({total:0,data:[]}),inbox:()=>ok([])},
       }
     }
     export const useGlobalSDK = () => ({capabilities:{load:async()=>{},has:()=>true,current:()=>({transports:{projection:"projection-v2"}})},prepareScopeState(){},connected,content:{active(){}},event:{listen:fn=>{listener=fn;return()=>{listener=undefined}}},url:'http://localhost/',client:{
       config:{global:()=>ok({})},global:{health:()=>ok({healthy:true}),paths:{get:()=>ok({})},agenda:{list:()=>ok([])}},
-      scope:{list:()=>ok([])},provider:{list:()=>ok({all:[]}),auth:()=>ok({})},session:{statuses:()=>stamped({})},
+      scope:{list:()=>ok([])},provider:{list:()=>ok({all:[]}),auth:()=>ok({})},session:{statuses:()=>statusesHeld ? new Promise(resolve=>statusRequests.push(resolve)) : stamped({})},
       cortex:{list:()=>ok([])},
     }})
     export const LocaleConfigReconciler=()=>null
@@ -112,16 +127,20 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
     import { I18nProvider } from "@lingui/solid"
     import { setupI18n } from "@lingui/core"
     import { GlobalSyncProvider, useGlobalSync } from ${JSON.stringify(globalSync)}
-    import { requests, replays, emit, connect, setPending } from ${JSON.stringify(stub)}
+    import { requests, replays, emit, connect, setPending, statusRequests, holdStatuses, turnRequests } from ${JSON.stringify(stub)}
     import { resolveSessionVisualState } from "@/components/sidebar/session-visual-state"
     export function mount(root) {
       let api, ready
       const started = new Promise(resolve=>ready=resolve)
       function Child(){api=useGlobalSync();ready();return <div>ready</div>}
       const dispose=render(()=><I18nProvider i18n={setupI18n({locale:'en',messages:{en:{}}})}><GlobalSyncProvider><Child/></GlobalSyncProvider></I18nProvider>,root)
-      return {started,dispose,emit,connect,setPending,api:()=>api,
+      return {started,dispose,emit,connect,setPending,holdStatuses,api:()=>api,
+        waitForTurn() {return new Promise(resolve=>{const check=()=>{if(turnRequests.length)return resolve();setTimeout(check,5)};check()})},
+        completeTurn(data,version) {const resolve=turnRequests.shift();if(!resolve)throw new Error("no pending turn snapshot");resolve({data,response:{headers:new Headers({"x-synergy-seq":String(version.seq),"x-synergy-epoch":version.epoch})}})},
+        waitForStatusRequest(count = 1) {return new Promise(resolve=>{const check=()=>{if(statusRequests.length >= count)return resolve();setTimeout(check,5)};check()})},
+        completeStatuses(data,version) {const resolve=statusRequests.shift();if(!resolve)throw new Error("no pending status snapshot");resolve({data,response:{headers:new Headers({"x-synergy-seq":String(version.seq),"x-synergy-epoch":version.epoch})}})},
         waitForReplay(key) {return new Promise(resolve=>{const check=()=>{if(replays.some(r=>!r.done&&r.key===key))return resolve();setTimeout(check,5)};check()})},
-        completeReplay(key) {const replay=replays.find(r=>!r.done&&r.key===key);if(!replay)throw new Error("no replay for "+key);replay.done=true;replay.resolve({data:{status:"ok",epoch:"test-epoch",seq:replay.since,events:[]}})},
+        completeReplay(key, events = []) {const replay=replays.find(r=>!r.done&&r.key===key);if(!replay)throw new Error("no replay for "+key);replay.done=true;replay.resolve({data:{status:"ok",epoch:"test-epoch",seq:events.at(-1)?.seq??replay.since,events:events.map(event=>({...event,epoch:"test-epoch"}))}})},
       resolveEntry(sessionID) {
         return resolveSessionVisualState({
           entry: { id: sessionID },
@@ -192,6 +211,100 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
       await h.started
       const api = h.api()
 
+      const live = api.retainScopeState("live-scope")
+      await h.waitForRequest("live-scope")
+      h.complete(
+        "live-scope",
+        { scopeID: "live-scope", provider: { all: [] }, agent: [], config: {}, sessions: { data: [], total: 0 } },
+        { epoch: "test-epoch", seq: 0 },
+      )
+      await h.waitComplete(live.state)
+      const current = api.loadCurrentTurn("live-scope", "live-session")
+      await h.waitForTurn()
+      const root = {
+        id: "root-new",
+        sessionID: "live-session",
+        role: "user",
+        isRoot: true,
+        time: { created: 20 },
+        agent: "test",
+        model: { providerID: "test", modelID: "test" },
+        summary: { diffs: [], diffState: { status: "live" }, diffTotals: { files: 300, additions: 900, deletions: 1 } },
+      }
+      h.emit("live-scope", 1, "message.updated", { info: root })
+      expect(live.state[0].currentTurnChanges["live-session"]?.summary?.diffTotals?.files).toBe(300)
+      h.completeTurn({ rootID: "root-old", createdAt: 10, summary: { diffs: [] } }, { epoch: "test-epoch", seq: 0 })
+      await current
+      expect(live.state[0].currentTurnChanges["live-session"]?.rootID).toBe("root-new")
+      h.emit("live-scope", 2, "message.updated", {
+        info: { ...root, id: "non-root", isRoot: false, time: { created: 30 } },
+      })
+      h.emit("live-scope", 3, "message.updated", { info: { ...root, id: "root-old", time: { created: 10 } } })
+      expect(live.state[0].currentTurnChanges["live-session"]?.rootID).toBe("root-new")
+      const staleTurn = api.loadCurrentTurn("live-scope", "live-session")
+      await h.waitForTurn()
+      h.emit("live-scope", 4, "message.removed", { sessionID: "live-session", messageID: "root-new" })
+      h.completeTurn({ rootID: "root-new", createdAt: 20, summary: { diffs: [] } }, { epoch: "test-epoch", seq: 3 })
+      await staleTurn
+      await h.waitForTurn()
+      h.completeTurn(null, { epoch: "test-epoch", seq: 4 })
+      await api.loadCurrentTurn("live-scope", "live-session")
+      expect(live.state[0].currentTurnChanges["live-session"]).toBeNull()
+      live.release()
+      const coldTurn = api.retainScopeState("cold-turn-scope")
+      await h.waitForRequest("cold-turn-scope")
+      h.complete(
+        "cold-turn-scope",
+        { scopeID: "cold-turn-scope", provider: { all: [] }, agent: [], config: {}, sessions: { data: [], total: 0 } },
+        { epoch: "test-epoch", seq: 10 },
+      )
+      await h.waitComplete(coldTurn.state)
+      const loadingTurn = api.loadCurrentTurn("cold-turn-scope", "cold-session")
+      await h.waitForTurn()
+      h.emit("cold-turn-scope", 11, "message.updated", {
+        info: { ...root, sessionID: "cold-session", id: "older-root", time: { created: 10 } },
+      })
+      h.completeTurn({ rootID: "latest-root", createdAt: 20, summary: { diffs: [] } }, { epoch: "test-epoch", seq: 10 })
+      await Promise.race([
+        h.waitForTurn(),
+        Bun.sleep(500).then(() => {
+          throw new Error("A stale response identifying a newer root must trigger recovery")
+        }),
+      ])
+      h.completeTurn({ rootID: "latest-root", createdAt: 20, summary: { diffs: [] } }, { epoch: "test-epoch", seq: 11 })
+      await loadingTurn
+      expect(coldTurn.state[0].currentTurnChanges["cold-session"]?.rootID).toBe("latest-root")
+      const session = { id: "cold-session", time: {}, scope: { id: "cold-turn-scope" } }
+      h.emit("cold-turn-scope", 12, "session.updated", { info: session })
+      h.emit("cold-turn-scope", 13, "session.updated", {
+        info: {
+          ...session,
+          history: {
+            rollback: {
+              id: "rollback",
+              numTurns: 1,
+              created: 40,
+              droppedMessageIDs: ["latest-root"],
+              droppedUserMessageIDs: ["latest-root"],
+              files: [],
+              patchPartIDs: [],
+              canUnrollback: true,
+            },
+          },
+        },
+      })
+      await h.waitForTurn()
+      h.emit("cold-turn-scope", 14, "message.updated", {
+        info: { ...root, sessionID: "cold-session", id: "latest-root", time: { created: 20 } },
+      })
+      h.completeTurn({ rootID: "older-root", createdAt: 10, summary: { diffs: [] } }, { epoch: "test-epoch", seq: 13 })
+      await api.loadCurrentTurn("cold-turn-scope", "cold-session")
+      h.emit("cold-turn-scope", 15, "message.updated", {
+        info: { ...root, sessionID: "cold-session", id: "latest-root", time: { created: 20 } },
+      })
+      expect(coldTurn.state[0].currentTurnChanges["cold-session"]?.rootID).toBe("older-root")
+      coldTurn.release()
+
       api.seedGlobalQuestions(
         [{ id: "scope-question", sessionID: "scope-request-session", questions: [] }],
         undefined,
@@ -239,6 +352,8 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
       )
       expect(api.questions["raced-session"]).toBeUndefined()
       for (const key of ["request-project", "request-other"]) {
+        expect(api.peekScopeState(key)).toBeUndefined()
+        api.ensureScopeState(key)
         await h.waitForRequest(key)
         h.complete(key, { scopeID: key, provider: { all: [] }, agent: [], config: {} })
         await h.waitComplete(api.ensureScopeState(key))
@@ -264,7 +379,8 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
       // applied watermark and it must not reconcile the event writes away.
       const shared = api.retainScopeState("shared")
       h.emit("shared", 1, "session.status", { sessionID: "fixture-session", status: { type: "busy" } })
-      h.emit("shared", 2, "session.updated", { info: { id: "live-added", time: {} } })
+      h.emit("shared", 1001, "server.cursor", { epoch: "test-epoch", fromSeq: 2, toSeq: 1001 })
+      h.emit("shared", 1002, "session.updated", { info: { id: "live-added", time: {} } })
       expect(api.sessionStatus["fixture-session"]).toEqual({ type: "busy" })
       expect(shared.state[0].session.some((session) => session.id === "live-added")).toBe(true)
 
@@ -499,7 +615,7 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
       )
       await new Promise((resolve) => setTimeout(resolve, 0))
 
-      // A paused latch reaches the client only through the snapshot route or a
+      // A recovered latch reaches the client through a snapshot or a
       // session.updated `working` field, so the fallback fills a status the
       // index has no entry for and never overwrites one it does have — a real
       // status event always wins, mirroring SessionManager.listStatuses.
@@ -507,13 +623,33 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
       h.emit("index-scope", 9, "session.updated", { info: { id: "derived", time: {}, working: paused } })
       expect(api.sessionStatus["derived"]).toEqual({ type: "paused", reason: "aborted", since: 1 })
       h.emit("index-scope", 10, "session.updated", {
-        info: { id: "derived", time: {}, working: { status: "retry", attempt: 1, message: "again", next: 2 } },
+        info: {
+          id: "derived",
+          time: {},
+          working: {
+            status: "retry",
+            rootID: "retry-root",
+            messageID: "retry-message",
+            phase: "waiting",
+            error: "rate limited",
+            startedAt: 0,
+            canRetry: true,
+            attempt: 1,
+            message: "again",
+            next: 2,
+          },
+        },
       })
       expect(api.sessionStatus["derived"]).toEqual({ type: "paused", reason: "aborted", since: 1 })
       h.emit("index-scope", 11, "session.status", { sessionID: "derived", status: { type: "busy" } })
       expect(api.sessionStatus["derived"]).toEqual({ type: "busy" })
       h.emit("index-scope", 12, "session.updated", { info: { id: "derived", time: {}, working: paused } })
       expect(api.sessionStatus["derived"]).toEqual({ type: "busy" })
+      const queuedResume = { type: "busy", activity: { phase: "queued_agent", startedAt: 2, rootID: "saved-root" } }
+      h.emit("index-scope", 13, "session.status", { sessionID: "derived", status: queuedResume })
+      expect(api.sessionStatus["derived"]).toEqual(queuedResume)
+      h.emit("index-scope", 14, "session.status", { sessionID: "derived", status: { type: "idle" } })
+      expect(api.sessionStatus["derived"]).toBeUndefined()
       // Convergence across eviction. A Scope's bootstrap response used to be
       // authoritative for its whole status bucket *including omissions*, so a
       // status left stale by a missed idle could not survive a resync. A flat
@@ -607,17 +743,142 @@ test("bootstrap snapshots behind the applied watermark keep event state; store r
       expect(api.cortex.some((task) => task.id === "task-pulse" && task.status === "running")).toBe(true)
       expect(h.resolveEntry("resting-child")).toMatchObject({ tone: "active", pulse: true })
 
+      const summaryScope = api.retainScopeState("summary-scope")
+      await h.waitForRequest("summary-scope")
+      const summary = {
+        id: "task-summary",
+        sessionID: "summary-child",
+        parentSessionID: "summary-parent",
+        parentMessageID: "summary-message",
+        description: "Summary-only task",
+        agent: "fixture",
+        status: "running",
+        startedAt: 10,
+      }
+      const usage = {
+        inputTokens: 2,
+        outputTokens: 3,
+        reasoningTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        cost: 0,
+      }
+      h.emit("summary-scope", 1, "cortex.task.created", { task: summary })
+      const summaryIdentity = api.cortex.find((task) => task.id === summary.id)
+      h.emit("summary-scope", 2, "session.updated", {
+        info: {
+          id: summary.sessionID,
+          time: { created: 10, updated: 20 },
+          cortex: {
+            taskID: summary.id,
+            status: "completed",
+            completedAt: 20,
+            output: { mode: "final_response", value: "private child output ".repeat(32_768) },
+            error: "private child stack ".repeat(8_192),
+            usage,
+          },
+        },
+      })
+      const completedSummary = { ...summary, status: "completed", completedAt: 20, usage }
+      expect(api.cortex.find((task) => task.id === summary.id)).toBe(summaryIdentity)
+      expect(api.cortex.find((task) => task.id === summary.id)).toEqual(completedSummary)
+      h.complete(
+        "summary-scope",
+        { provider: { all: [] }, agent: [], config: {}, cortex: [summary] },
+        { epoch: "test-epoch", seq: 1 },
+      )
+      await h.waitComplete(summaryScope.state)
+      expect(api.cortex.find((task) => task.id === summary.id)).toEqual(completedSummary)
+
       h.setPending(
         "shared",
         [{ id: "reconnect-question", sessionID: "waiting-session", questions: [] }],
         [{ id: "reconnect-permission", sessionID: "waiting-session", permission: "edit", patterns: [], metadata: {} }],
       )
+      h.holdStatuses()
       h.connect()
+      await h.waitForReplay("summary-scope")
+      h.completeReplay("summary-scope", [
+        { type: "cortex.tasks.updated", seq: 3, properties: { tasks: [completedSummary] } },
+      ])
+      await h.waitForStatusRequest()
+      h.emit(
+        "status-project",
+        1,
+        "session.status",
+        { sessionID: "finished-project-session", status: { type: "busy" } },
+        "project-epoch",
+      )
+      h.emit(
+        "status-project",
+        2,
+        "session.status",
+        { sessionID: "finished-project-session", status: { type: "idle" } },
+        "project-epoch",
+      )
+      h.emit(
+        "status-other",
+        1,
+        "session.status",
+        { sessionID: "new-project-session", status: { type: "busy" } },
+        "other-project-epoch",
+      )
+      h.completeStatuses(
+        {
+          "finished-project-session": { type: "busy" },
+          "snapshot-only-session": { type: "busy" },
+        },
+        { epoch: "home-epoch", seq: 1000 },
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(api.sessionStatus["finished-project-session"]).toBeUndefined()
+      expect(h.resolveEntry("finished-project-session")).toMatchObject({ tone: "default" })
+      expect(h.resolveEntry("finished-project-session").pulse).toBeUndefined()
+      expect(api.sessionStatus["new-project-session"]).toEqual({ type: "busy" })
+      expect(api.sessionStatus["snapshot-only-session"]).toEqual({ type: "busy" })
       await h.waitForReplay("shared")
       h.completeReplay("shared")
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(api.questions["waiting-session"]?.map((request) => request.id)).toEqual(["reconnect-question"])
       expect(api.permissions["waiting-session"]?.map((request) => request.id)).toEqual(["reconnect-permission"])
+      expect(api.cortex.find((task) => task.id === summary.id)).toEqual(completedSummary)
+      h.emit("summary-scope", 4, "session.updated", {
+        info: {
+          id: summary.sessionID,
+          time: { created: 10, updated: 30 },
+          cortex: { taskID: summary.id, status: "interrupted", completedAt: 30, usage },
+        },
+      })
+      const interruptedSummary = { ...completedSummary, status: "interrupted", completedAt: 30 }
+      expect(api.cortex.find((task) => task.id === summary.id)).toEqual(interruptedSummary)
+      h.emit("summary-scope", 5, "session.updated", {
+        info: {
+          id: summary.sessionID,
+          time: { created: 10, updated: 40 },
+          cortex: { taskID: "reused-child-task", status: "completed", completedAt: 40 },
+        },
+      })
+      expect(api.cortex.find((task) => task.id === summary.id)).toEqual(interruptedSummary)
+      summaryScope.release()
+      h.emit("global", 1, "global.disposed", {})
+      await h.waitForStatusRequest()
+      h.emit("global", 2, "global.disposed", {})
+      await h.waitForStatusRequest(2)
+      h.emit(
+        "status-project",
+        3,
+        "session.status",
+        { sessionID: "current-generation-session", status: { type: "busy" } },
+        "project-epoch",
+      )
+      h.completeStatuses({ "obsolete-generation-session": { type: "busy" } }, { epoch: "obsolete-home", seq: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(api.sessionStatus["obsolete-generation-session"]).toBeUndefined()
+      expect(api.sessionStatus["current-generation-session"]).toEqual({ type: "busy" })
+      h.completeStatuses({ "current-snapshot-session": { type: "busy" } }, { epoch: "current-home", seq: 1 })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(api.sessionStatus["current-snapshot-session"]).toEqual({ type: "busy" })
+      expect(api.sessionStatus["current-generation-session"]).toEqual({ type: "busy" })
       shared.release()
     } finally {
       h.dispose()

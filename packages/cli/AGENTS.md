@@ -16,12 +16,14 @@ Command contributions may select maintenance storage from parsed positionals; HT
 
 Workspace and Environment commands require an attached server and explicit Scope, use generated SDK operations, and retain mutation preconditions and structured errors. Verify with `bun test test/cli/resources.test.ts`.
 
-Own server process lifetime, managed startup reporting, signals and terminal presentation through an injected runtime factory. Keep `runCli()` as the sole parser. Agent Runtime supplies core execution and plugin hosting; optional product domains contribute through component adapters. Core CLI must not import optional product implementations. Test command-load failures and preserve send cancellation and recording-error exit codes. Poll the shared durable input projection through admission; a queued input need not have a Run record.
+Own server process lifetime, managed startup reporting, signals and terminal presentation through an injected runtime factory. Keep `runCli()` as the sole parser. Agent Runtime opens the explicit composition; Harness supplies execution, and Plugin Host supplies plugin hosting when selected. Optional product domains contribute through component adapters. The CLI must not import optional product implementations. Test command-load failures and preserve send cancellation and recording-error exit codes. Poll the shared durable input projection through admission; a queued input need not have a Run record.
 
 The public `cli/maintenance-progress` leaf owns aggregate maintenance reporting and cancellation for explicit CLI maintenance. Presets reuses its reporters; startup diagnostics stays independent of database bootstrap.
 
 Use shared `synergy-util/terminal` and `cli-command` primitives; network and Scope host adapters belong to Local Runtime. Product branding remains here.
 
 `createRuntimeCli` assembles core and selected component commands into the single parser. Reject namespace collisions before parsing. Nested debug, plugin-authoring and data commands enter through typed lazy adapters; embedding does not discover ambient installations. Source selection uses the same component requirements as installed composition.
+
+Use the shared feature plan before registration. Managed readiness reports its candidate selection and active components separately. Offline maintenance accepts explicit dormant data contributions; it must not activate their services. Follow [feature lifecycle](../../docs/architecture/feature-lifecycle.md).
 
 The installed launcher must verify its selected generation before any Harness import. All installed subprocess roles return through that launcher with the same generation digest; keep source embedding independent from ambient installation discovery. Use metadata-owned special runners instead of importing optional product implementations into the CLI.

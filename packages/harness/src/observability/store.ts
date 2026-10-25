@@ -10,15 +10,19 @@ import { ObservabilityPaths } from "./paths"
 import { ObservabilityDbWrites } from "./db-writes"
 import { ObservabilityTelemetryClient } from "./telemetry-client"
 import { TelemetryProtocol } from "./telemetry-protocol"
+import type { SqliteWorkerClient } from "../storage/sqlite-worker-client"
+import { StorageQueue } from "../storage/queue"
+import { StorageClosedError } from "../storage/errors"
 
 export namespace ObservabilityStore {
   export const schemaVersion = ObservabilityDbSchema.schemaVersion
   const MAX_PENDING = 10_000
-  const FLUSH_MS = 1000
+  const FLUSH_MS = 250
   const runtimeState = RuntimeContext.state(() => ({
     stopped: false,
     db: undefined as Database | undefined,
     readonlyDb: undefined as Database | undefined,
+    metricReader: undefined as { ready: Promise<SqliteWorkerClient>; queue: StorageQueue } | undefined,
     clientActive: false,
     checkpointTimer: undefined as ReturnType<typeof setInterval> | undefined,
     compactTimer: undefined as ReturnType<typeof setInterval> | undefined,
@@ -32,8 +36,9 @@ export namespace ObservabilityStore {
     maintenanceDeferred: false,
     checkpointIntervalMs: undefined as number | undefined,
     retentionIntervalMs: undefined as number | undefined,
-    pending: [] as Array<() => void>,
-    beforeFlushHooks: new Set<() => void>(),
+    pending: [] as Array<{ run: () => void; observations: number }>,
+    beforeFlushHooks: new Set<(force: boolean) => void>(),
+    drainingBuffered: false,
     dataVersionCounter: 0,
     runtimeReady: false,
   }))
@@ -85,7 +90,7 @@ export namespace ObservabilityStore {
   // enqueue: telemetry produced while observability is disabled is dropped,
   // not buffered for a later re-enable.
   function workerEnqueue(row: TelemetryProtocol.BatchRow) {
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     ObservabilityTelemetryClient.enqueue(row)
   }
 
@@ -117,6 +122,7 @@ export namespace ObservabilityStore {
       return {
         pending: client.pending,
         dropped: instanceState.droppedJobs + client.dropped,
+        uncertain: client.uncertain,
         available: queryConnection() !== undefined,
         lastOpenError: instanceState.lastOpenError,
         capExceededBytes: client.capExceededBytes,
@@ -128,6 +134,7 @@ export namespace ObservabilityStore {
     return {
       pending: instanceState.pending.length,
       dropped: instanceState.droppedJobs,
+      uncertain: 0,
       available: !!instanceState.db,
       lastOpenError: instanceState.lastOpenError,
       capExceededBytes: instanceState.capExceededBytes,
@@ -137,11 +144,47 @@ export namespace ObservabilityStore {
     }
   }
 
-  export function beforeFlush(hook: () => void) {
+  export function beforeFlush(hook: (force: boolean) => void) {
     const instanceState = runtimeState()
 
-    instanceState.beforeFlushHooks.add(hook)
-    return () => instanceState.beforeFlushHooks.delete(hook)
+    const drain = (force = false) => {
+      const previous = instanceState.drainingBuffered
+      instanceState.drainingBuffered = true
+      try {
+        hook(force)
+      } finally {
+        instanceState.drainingBuffered = previous
+      }
+    }
+    instanceState.beforeFlushHooks.add(drain)
+    const removeWorkerHook = ObservabilityTelemetryClient.beforeFlush(drain)
+    return () => {
+      instanceState.beforeFlushHooks.delete(drain)
+      removeWorkerHook()
+    }
+  }
+
+  export function accepting() {
+    return !runtimeState().stopped && ObservabilityConfig.current().enabled
+  }
+
+  function canEnqueue() {
+    // Flush hooks materialize observations accepted before configuration was disabled.
+    return accepting() || (!runtimeState().stopped && runtimeState().drainingBuffered)
+  }
+
+  export function requestFlush() {
+    if (!accepting()) return
+    if (!inlineMode()) {
+      open()
+      ObservabilityTelemetryClient.requestFlush()
+      return
+    }
+    const instanceState = runtimeState()
+    if (!instanceState.flushTimer) {
+      instanceState.flushTimer = setTimeout(flush, FLUSH_MS)
+      instanceState.flushTimer.unref()
+    }
   }
 
   export function dir() {
@@ -172,7 +215,7 @@ export namespace ObservabilityStore {
     }
     if (instanceState.db) return instanceState.db
     const config = ObservabilityConfig.current()
-    if (!config.enabled || !config.storage.sqliteEnabled) return undefined
+    if ((!config.enabled || !config.storage.sqliteEnabled) && !instanceState.drainingBuffered) return undefined
     if (instanceState.openFailed) return undefined
     try {
       instanceState.db = createConnection()
@@ -192,8 +235,7 @@ export namespace ObservabilityStore {
 
     const config = ObservabilityConfig.current()
     if (!config.enabled || !config.storage.sqliteEnabled) {
-      close()
-      return
+      return close()
     }
     if (!inlineMode()) {
       if (!instanceState.runtimeReady) return
@@ -232,7 +274,7 @@ export namespace ObservabilityStore {
   }
 
   export function stop() {
-    flush()
+    flush(true)
     runtimeState().stopped = true
     return close()
   }
@@ -242,18 +284,30 @@ export namespace ObservabilityStore {
 
     if (!inlineMode()) {
       clearTimers()
-      flush()
+      flush(true)
       instanceState.readonlyDb?.close(false)
       instanceState.readonlyDb = undefined
       instanceState.clientActive = false
-      return ObservabilityTelemetryClient.stop()
+      const reader = instanceState.metricReader
+      instanceState.metricReader = undefined
+      return Promise.all([
+        ObservabilityTelemetryClient.stop(),
+        reader &&
+          Promise.all([
+            reader.queue.close(),
+            reader.ready.then(
+              (client) => client.close(),
+              () => {},
+            ),
+          ]),
+      ]).then(() => {})
     }
     // Stop every producer before draining the queue. A timer firing between
     // flush() and close() can otherwise retain a statement and make SQLite's
     // strict close report SQLITE_BUSY during shutdown.
     clearTimers()
     try {
-      flush()
+      flush(true)
     } finally {
       // A lazy flush can open the connection and schedule maintenance again.
       clearTimers()
@@ -300,7 +354,7 @@ export namespace ObservabilityStore {
     // Data version must stay frozen while disabled: the dashboard summary
     // cache keys on it, so an increment that never persists would still
     // defeat the cache.
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     instanceState.dataVersionCounter++
     if (!inlineMode()) {
       workerEnqueue({ kind: "metric", row: metric })
@@ -315,7 +369,7 @@ export namespace ObservabilityStore {
   export function insertSpan(span: ObservabilitySchema.Span) {
     const instanceState = runtimeState()
 
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     instanceState.dataVersionCounter++
     if (!inlineMode()) {
       workerEnqueue({ kind: "span", row: span })
@@ -334,7 +388,7 @@ export namespace ObservabilityStore {
   export function insertEvent(event: ObservabilitySchema.Event) {
     const instanceState = runtimeState()
 
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     instanceState.dataVersionCounter++
     if (!inlineMode()) {
       workerEnqueue({ kind: "event", row: event })
@@ -349,7 +403,7 @@ export namespace ObservabilityStore {
   export function insertResource(sample: ObservabilitySchema.ResourceSample) {
     const instanceState = runtimeState()
 
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     instanceState.dataVersionCounter++
     if (!inlineMode()) {
       workerEnqueue({ kind: "resource", row: sample })
@@ -364,7 +418,7 @@ export namespace ObservabilityStore {
   export function insertIssue(issue: ObservabilitySchema.Issue) {
     const instanceState = runtimeState()
 
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     instanceState.dataVersionCounter++
     if (!inlineMode()) {
       workerEnqueue({ kind: "issue", row: issue })
@@ -373,7 +427,27 @@ export namespace ObservabilityStore {
     enqueue(() => {
       const conn = open()
       if (conn) ObservabilityDbWrites.insertIssue(conn, issue)
+    }, issue.occurrenceCount)
+  }
+
+  export function updateIssueStatus(update: TelemetryProtocol.IssueStatusUpdate) {
+    if (!canEnqueue()) return
+    runtimeState().dataVersionCounter++
+    if (!inlineMode()) {
+      workerEnqueue({ kind: "issue-status", row: update })
+      return
+    }
+    enqueue(() => {
+      const conn = open()
+      if (conn) ObservabilityDbWrites.updateIssueStatus(conn, update)
     })
+  }
+
+  export function findPersistedOpenIssue(fingerprint: string) {
+    const conn = queryConnection()
+    return conn
+      ? getRow<StoredIssue>(conn, "SELECT * FROM obs_issues WHERE fingerprint = ? AND status = 'open'", fingerprint)
+      : undefined
   }
 
   export function insertBrowserBatch(input: {
@@ -386,7 +460,7 @@ export namespace ObservabilityStore {
   }) {
     const instanceState = runtimeState()
 
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     instanceState.dataVersionCounter++
     if (!inlineMode()) {
       workerEnqueue({ kind: "browser-batch", row: input })
@@ -514,11 +588,8 @@ export namespace ObservabilityStore {
   }
 
   export function queryMetricBuckets(opts: Parameters<typeof queryMetrics>[0] & { bucketMs: number }) {
-    flush()
-    const conn = queryConnection()
-    if (!conn) return []
     const { filters, params } = metricFilters(opts)
-    return allRows<{
+    return metricRows<{
       bucket: number
       count: number
       sum: number
@@ -530,7 +601,6 @@ export namespace ObservabilityStore {
       p99: number
       errors: number
     }>(
-      conn,
       `WITH samples AS (
       SELECT value, time, metric_id, labels_json, CAST((time - ?) / ? AS INTEGER) AS bucket
       FROM obs_metrics WHERE ${filters.join(" AND ")}
@@ -552,12 +622,8 @@ export namespace ObservabilityStore {
   }
 
   export function queryMetricHighlights(opts: Parameters<typeof queryMetrics>[0]) {
-    flush()
-    const conn = queryConnection()
-    if (!conn) return [] as StoredMetric[]
     const { filters, params } = metricFilters(opts)
-    return allRows<StoredMetric>(
-      conn,
+    return metricRows<StoredMetric>(
       `WITH ranked AS (
       SELECT *, ROW_NUMBER() OVER (PARTITION BY name ORDER BY value DESC, metric_id DESC) AS slow,
         ROW_NUMBER() OVER (PARTITION BY name, CASE WHEN name = 'frontend.web_vital' THEN json_extract(labels_json, '$.name') END ORDER BY time DESC, metric_id DESC) AS recent
@@ -568,12 +634,8 @@ export namespace ObservabilityStore {
   }
 
   export function queryMetricSums(opts: Parameters<typeof queryMetrics>[0]) {
-    flush()
-    const conn = queryConnection()
-    if (!conn) return [] as Array<Pick<StoredMetric, "name" | "tool" | "labels_json" | "value">>
     const { filters, params } = metricFilters(opts)
-    return allRows<Pick<StoredMetric, "name" | "tool" | "labels_json" | "value">>(
-      conn,
+    return metricRows<Pick<StoredMetric, "name" | "tool" | "labels_json" | "value">>(
       `SELECT name, tool, labels_json, SUM(value) AS value
       FROM obs_metrics WHERE ${filters.join(" AND ")} GROUP BY name, tool, labels_json`,
       ...params,
@@ -581,30 +643,24 @@ export namespace ObservabilityStore {
   }
 
   export function queryMetricCounts(opts: Parameters<typeof queryMetrics>[0]) {
-    flush()
-    const conn = queryConnection()
-    if (!conn) return []
     const { filters, params } = metricFilters(opts)
-    return allRows<{ name: string; module: string; count: number }>(
-      conn,
+    return metricRows<{ name: string; module: string; count: number }>(
       `SELECT name, module, COUNT(*) AS count FROM obs_metrics
       WHERE ${filters.join(" AND ")} GROUP BY name, module`,
       ...params,
     )
   }
 
-  export function countMetricSessions(opts: Parameters<typeof queryMetrics>[0]) {
-    flush()
-    const conn = queryConnection()
-    if (!conn) return 0
+  export async function countMetricSessions(opts: Parameters<typeof queryMetrics>[0]) {
     const { filters, params } = metricFilters(opts)
     return (
-      getRow<{ count: number }>(
-        conn,
-        `SELECT COUNT(DISTINCT session_id) AS count FROM obs_metrics
+      (
+        await metricRows<{ count: number }>(
+          `SELECT COUNT(DISTINCT session_id) AS count FROM obs_metrics
       WHERE ${filters.join(" AND ")}`,
-        ...params,
-      )?.count ?? 0
+          ...params,
+        )
+      )[0]?.count ?? 0
     )
   }
 
@@ -837,26 +893,68 @@ export namespace ObservabilityStore {
     return getRow<StoredResource>(conn, "SELECT * FROM obs_resource_samples ORDER BY time DESC LIMIT 1")
   }
 
-  export function resourceSince(since: number, opts: { scopeID?: string; limit?: number; newestFirst?: boolean } = {}) {
+  export function resourceSince(
+    since: number,
+    opts: {
+      scopeID?: string
+      role?: ObservabilitySchema.ResourceSample["process"]["role"]
+      until?: number
+      limit?: number
+      newestFirst?: boolean
+    } = {},
+  ) {
     flush()
     const limit = opts.limit ?? 10_000
     const conn = queryConnection()
     if (!conn) return []
+    const filters = ["time >= ?"]
+    const params: SqlBinding[] = [since]
+    if (opts.until !== undefined) {
+      filters.push("time < ?")
+      params.push(opts.until)
+    }
     if (opts.scopeID) {
-      return allRows<StoredResource>(
-        conn,
-        `SELECT * FROM obs_resource_samples WHERE time >= ? AND scope_id = ? ORDER BY time ${opts.newestFirst ? "DESC" : "ASC"} LIMIT ?`,
-        since,
-        opts.scopeID,
-        limit,
-      )
+      filters.push("scope_id = ?")
+      params.push(opts.scopeID)
+    }
+    if (opts.role) {
+      filters.push("process_role = ?")
+      params.push(opts.role)
     }
     return allRows<StoredResource>(
       conn,
-      `SELECT * FROM obs_resource_samples WHERE time >= ? ORDER BY time ${opts.newestFirst ? "DESC" : "ASC"} LIMIT ?`,
-      since,
+      `SELECT * FROM obs_resource_samples WHERE ${filters.join(" AND ")} ORDER BY time ${opts.newestFirst ? "DESC" : "ASC"} LIMIT ?`,
+      ...params,
       limit,
     )
+  }
+
+  export async function resourceSummary(opts: {
+    since: number
+    until: number
+    role: ObservabilitySchema.ResourceSample["process"]["role"]
+  }) {
+    const [summary] = await metricRows<{
+      count: number
+      measuredCount: number
+      rssBytes: number | null
+      peakRssBytes: number | null
+      eventLoopLagP95Ms: number | null
+    }>(
+      `WITH ranked AS (
+        SELECT memory_rss_bytes, COALESCE(event_loop_lag_ms, 0) AS lag,
+          ROW_NUMBER() OVER (ORDER BY COALESCE(event_loop_lag_ms, 0)) AS rank,
+          COUNT(*) OVER () AS count
+        FROM obs_resource_samples WHERE process_role = ? AND time >= ? AND time < ?
+      ) SELECT COUNT(*) AS count, COUNT(memory_rss_bytes) AS measuredCount,
+        SUM(memory_rss_bytes) AS rssBytes, MAX(memory_rss_bytes) AS peakRssBytes,
+        MAX(CASE WHEN rank = CAST((count * 95 + 99) / 100 AS INTEGER) THEN lag END) AS eventLoopLagP95Ms
+        FROM ranked`,
+      opts.role,
+      opts.since,
+      opts.until,
+    )
+    return summary
   }
 
   export function retain(now = Date.now()) {
@@ -872,39 +970,44 @@ export namespace ObservabilityStore {
     enforceMaxSize(conn, config.storage.maxSqliteBytes)
   }
 
-  export function flush() {
+  export function flush(force = false) {
     const instanceState = runtimeState()
-
-    for (const hook of instanceState.beforeFlushHooks) hook()
-    if (!inlineMode()) {
+    const previous = instanceState.drainingBuffered
+    instanceState.drainingBuffered ||= force
+    try {
+      for (const hook of instanceState.beforeFlushHooks) hook(force)
+      if (!inlineMode()) {
+        if (instanceState.flushTimer) clearTimeout(instanceState.flushTimer)
+        instanceState.flushTimer = undefined
+        ObservabilityTelemetryClient.flushPending()
+        return
+      }
       if (instanceState.flushTimer) clearTimeout(instanceState.flushTimer)
       instanceState.flushTimer = undefined
-      ObservabilityTelemetryClient.flushPending()
-      return
-    }
-    if (instanceState.flushTimer) clearTimeout(instanceState.flushTimer)
-    instanceState.flushTimer = undefined
-    if (!instanceState.pending.length) return
-    const conn = open()
-    if (!conn) {
-      instanceState.droppedJobs += instanceState.pending.length
-      instanceState.pending.length = 0
-      return
-    }
-    const jobs = instanceState.pending.splice(0, instanceState.pending.length)
-    try {
-      conn.transaction(() => {
-        for (const job of jobs) job()
-      })()
-    } catch {
-      instanceState.droppedJobs += jobs.length
-      return
-    }
-    if (instanceState.retentionQueued) {
-      instanceState.retentionQueued = false
-      retain()
-    } else {
-      enforceMaxSize(conn, ObservabilityConfig.current().storage.maxSqliteBytes)
+      if (!instanceState.pending.length) return
+      const conn = open()
+      if (!conn) {
+        instanceState.droppedJobs += instanceState.pending.reduce((total, job) => total + job.observations, 0)
+        instanceState.pending.length = 0
+        return
+      }
+      const jobs = instanceState.pending.splice(0, instanceState.pending.length)
+      try {
+        conn.transaction(() => {
+          for (const job of jobs) job.run()
+        })()
+      } catch {
+        instanceState.droppedJobs += jobs.reduce((total, job) => total + job.observations, 0)
+        return
+      }
+      if (instanceState.retentionQueued) {
+        instanceState.retentionQueued = false
+        retain()
+      } else {
+        enforceMaxSize(conn, ObservabilityConfig.current().storage.maxSqliteBytes)
+      }
+    } finally {
+      instanceState.drainingBuffered = previous
     }
   }
 
@@ -962,20 +1065,17 @@ export namespace ObservabilityStore {
     ObservabilityDbWrites.checkpoint(conn)
   }
 
-  function enqueue(job: () => void) {
+  function enqueue(job: () => void, observations = 1) {
     const instanceState = runtimeState()
 
-    if (runtimeState().stopped || !ObservabilityConfig.current().enabled) return
+    if (!canEnqueue()) return
     if (instanceState.pending.length >= MAX_PENDING) {
       const dropCount = Math.max(1, Math.floor(MAX_PENDING / 10))
-      instanceState.pending.splice(0, dropCount)
-      instanceState.droppedJobs += dropCount
+      const dropped = instanceState.pending.splice(0, dropCount)
+      instanceState.droppedJobs += dropped.reduce((total, item) => total + item.observations, 0)
     }
-    instanceState.pending.push(job)
-    if (!instanceState.flushTimer) {
-      instanceState.flushTimer = setTimeout(flush, FLUSH_MS)
-      instanceState.flushTimer.unref()
-    }
+    instanceState.pending.push({ run: job, observations })
+    requestFlush()
   }
 
   function queueRetention() {
@@ -1006,6 +1106,58 @@ export namespace ObservabilityStore {
   }
 
   type SqlBinding = string | number | bigint | boolean | null | Uint8Array
+
+  async function metricRows<Row>(sql: string, ...params: SqlBinding[]): Promise<Row[]> {
+    flush()
+    if (inlineMode()) {
+      const conn = queryConnection()
+      return conn ? allRows<Row>(conn, sql, ...params) : []
+    }
+    const state = runtimeState()
+    if (state.stopped) throw new StorageClosedError()
+    if (!state.metricReader) {
+      if (!fsSync.existsSync(pathName())) return []
+      const queue = new StorageQueue("observability.reader")
+      // The supervised client records telemetry; load it after the observability module graph has initialized.
+      const ready = import("../storage/sqlite-worker-client").then(async ({ SqliteWorkerClient }) => {
+        const client = new SqliteWorkerClient("observability-reader")
+        client.onUnavailable(() => {
+          if (state.metricReader?.queue === queue) state.metricReader = undefined
+          void queue.close()
+        })
+        try {
+          await client.request({ action: "open", filename: pathName(), readonly: true })
+          await client.request({ action: "query", statement: "PRAGMA mmap_size = 0" })
+          await client.request({ action: "query", statement: "PRAGMA cache_size = -8192" })
+          return client
+        } catch (error) {
+          await client.close()
+          throw error
+        }
+      })
+      const reader = { ready, queue }
+      state.metricReader = reader
+      void ready.catch(() => {
+        if (state.metricReader === reader) state.metricReader = undefined
+        void queue.close()
+      })
+    }
+    const reader = state.metricReader
+    return reader.queue.run(async () => {
+      const client = await reader.ready
+      const { rows } = await client.request({
+        action: "query",
+        statement: sql,
+        cacheStatement: false,
+        values: params.map((value) => (typeof value === "boolean" ? Number(value) : value)),
+      })
+      return rows.map((row) =>
+        Object.fromEntries(
+          Object.entries(row).map(([key, value]) => [key, typeof value === "bigint" ? Number(value) : value]),
+        ),
+      ) as Row[]
+    })
+  }
 
   function allRows<Row>(conn: Database, sql: string, ...params: SqlBinding[]): Row[] {
     const statement = conn.prepare(sql)

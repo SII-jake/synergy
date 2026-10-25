@@ -42,6 +42,8 @@ import { SnapshotSchema } from "./snapshot-schema"
 import { SessionHistory } from "./history"
 import { publishCompareKey, decideSessionPublish } from "./publish-dedup"
 import { PartWriteBuffer } from "./part-write-buffer"
+import { PartContent } from "./part-content"
+import { SessionLastExchange } from "./last-exchange"
 import { SnapshotEvidence } from "./snapshot-evidence"
 import { SessionCompat } from "./compat-import"
 import { Config } from "../config/config"
@@ -55,6 +57,7 @@ import { SessionManager } from "./manager"
 import { SessionMessageCache } from "./message-cache"
 import { SessionEvent } from "./event"
 import {
+  CortexDelegationSummary,
   Info as InfoSchema,
   normalizeSessionTags,
   PersistedInfo as PersistedInfoSchema,
@@ -114,7 +117,8 @@ export namespace Session {
   export type StatusInfo = StatusInfoType
 
   export function publicInfo(info: Info): Info {
-    return Info.parse(structuredClone(info))
+    const projected = info.cortex ? { ...info, cortex: CortexDelegationSummary.parse(info.cortex) } : info
+    return Info.parse(structuredClone(projected))
   }
 
   export const EndpointScopeMismatchError = NamedError.create(
@@ -829,7 +833,7 @@ export namespace Session {
         const messageMap = new Map(selected.map((msg) => [msg.info.id, Identifier.ascending("message")]))
         const prepared: MessageV2.WithParts[] = selected.map((msg) => ({
           info: {
-            ...msg.info,
+            ...SnapshotEvidence.portable(msg.info),
             ...(msg.info.role === "assistant" ? { accounting: MessageV2.copyAccounting(msg.info, "inherited") } : {}),
             sessionID,
             id: messageMap.get(msg.info.id)!,
@@ -1365,6 +1369,14 @@ export namespace Session {
       }
       if (result.workspaceID != null && (options?.workspaceChange || result.workspaceID !== before.workspaceID))
         await WorkspaceCatalog.assertActive(result.workspaceID, scope.id)
+      if (result.workspaceID != null && before.time.archived && !result.time.archived) {
+        const workspace = await WorkspaceCatalog.get(result.workspaceID, scope.id)
+        if (workspace.lifecycle === "deleting")
+          throw new WorkspaceCatalog.Unavailable({
+            workspaceID: workspace.id,
+            message: "Workspace release is in progress; retry when it finishes",
+          })
+      }
       if (!options?.preserveActivityAt) result.time.updated = Date.now()
       await Storage.write(StoragePath.sessionInfo(scopeID, sessionID), SessionRecords.serialize(result))
 
@@ -1641,6 +1653,7 @@ export namespace Session {
         await SessionSearchIndex.removeRecords(scopeID, sid)
         await removeChildIndex(scope.id, id)
         Storage.afterCommit(() => {
+          partWriteBuffer().cancelWhere((part) => part.sessionID === id)
           SessionManager.unregisterRuntime(id)
           SessionManager.forgetSession(id)
           SessionMessageCache.disable(id)
@@ -1660,32 +1673,7 @@ export namespace Session {
   })
 
   export async function updateLastExchange(sessionID: string) {
-    await SessionCompat.requireImported(sessionID)
-    return Storage.transaction(async () => {
-      const session = await SessionManager.requireSession(sessionID)
-      const scopeID = asScopeID((session.scope as Scope).id)
-      const lastExchange: NonNullable<Info["lastExchange"]> = {}
-      const msgs = await SessionHistory.modelMessages({ sessionID })
-      for (let i = msgs.length - 1; i >= 0; i--) {
-        const msg = msgs[i]
-        if (!lastExchange.assistant && msg.info.role === "assistant") {
-          const text = MessageV2.extractText(msg.parts, { maxLength: 200 })
-          if (text) lastExchange.assistant = text
-        }
-        if (!lastExchange.user && msg.info.role === "user") {
-          const text = MessageV2.extractText(msg.parts, { maxLength: 200 })
-          if (text) lastExchange.user = text
-        }
-        if (lastExchange.user && lastExchange.assistant) break
-      }
-      // Write lastExchange directly without bumping time.updated or republishing,
-      // since the caller (processor) already performs a proper Session.update().
-
-      const infoPath = StoragePath.sessionInfo(scopeID, asSessionID(sessionID))
-      await SessionRecords.update(infoPath, (draft) => {
-        draft.lastExchange = lastExchange
-      })
-    })
+    return SessionLastExchange.refresh(sessionID)
   }
 
   // A root user message written after a rollback invalidates redo, but that
@@ -1824,6 +1812,7 @@ export namespace Session {
           sessionID: asSessionID(input.sessionID),
           messageID: asMessageID(input.messageID),
         })
+        Storage.afterCommit(() => partWriteBuffer().cancelWhere((part) => part.messageID === input.messageID))
         // Structural change: drop the cache and let the next read repopulate.
         SessionMessageCache.invalidate(input.sessionID)
         Bus.publish(MessageV2.Event.Removed, {
@@ -1850,7 +1839,7 @@ export namespace Session {
         const scopeID = asScopeID((session.scope as Scope).id)
         // See updateMessage: invalidate before the content write, refresh after.
         await SessionSearchIndex.markDirty(scopeID, asSessionID(input.sessionID))
-        await Storage.remove(
+        await PartContent.remove(
           StoragePath.messagePart(
             scopeID,
             asSessionID(input.sessionID),
@@ -1859,6 +1848,7 @@ export namespace Session {
           ),
         )
         await SessionHistoryDisplay.partRemoved(scopeID, input.sessionID, input.messageID, input.partID)
+        Storage.afterCommit(() => partWriteBuffer().cancel(input.partID))
         SessionMessageCache.invalidate(input.sessionID)
         Bus.publish(MessageV2.Event.PartRemoved, {
           sessionID: input.sessionID,
@@ -1883,31 +1873,17 @@ export namespace Session {
     }),
   ])
 
-  // Write-behind for streaming part persistence (perf hotspot S1). Text/reasoning
-  // deltas are coalesced to at most one disk write per interval; discrete updates
-  // (tool state, the final no-delta part write) persist immediately so nothing is
-  // lost at a meaningful boundary. The event is always broadcast on every delta.
-  // Part files are the highest-frequency writes and are never hand-edited, so
-  // they persist as compact JSON (no pretty-print) to cut serialization and disk
-  // bytes on the streaming path.
   const partWriteBuffer = Storage.state(() => {
-    const handle = { store: Storage.current().store, artifactDirectory: Storage.current().artifactDirectory }
-    return new PartWriteBuffer<MessageV2.Part, string[]>((key, value) =>
+    const { store, artifactDirectory, artifactObjects } = Storage.current()
+    const handle = { store, artifactDirectory, artifactObjects }
+    return new PartWriteBuffer((key, batch, guard) =>
       Storage.provide(handle, () =>
-        Storage.transaction(async (tx) => {
-          await assertPartOwner(tx, key)
-          await tx.write(key, value)
-          await SessionHistoryDisplay.partWritten(key[1], value)
-        }),
+        PartContent.append(key, batch, guard, (value) =>
+          SessionHistoryDisplay.partWritten(key[1], value, PartContent.summary(value)),
+        ),
       ),
     )
   })
-
-  async function assertPartOwner(tx: StoreTransaction, key: string[]) {
-    await tx.read(["sessions", key[1], key[2], "info"])
-    await tx.read(["sessions", key[1], key[2], "messages", key[4], "info"])
-    await tx.assertNotDeleted(key)
-  }
 
   /**
    * Flush all buffered streaming part writes to disk and await them. Called at
@@ -1915,15 +1891,14 @@ export namespace Session {
    * importantly when a turn is interrupted mid-stream and the terminal part
    * write that normally flushes never fired (issue #327).
    */
-  export function flushPartWrites(sessionID?: string) {
-    if (!sessionID) return partWriteBuffer().flushAll()
-    return partWriteBuffer().flushWhere((part) => part.sessionID === sessionID)
+  export async function flushPartWrites(sessionID?: string, options?: { release?: boolean }) {
+    const matches = (part: Pick<MessageV2.Part, "sessionID">) => !sessionID || part.sessionID === sessionID
+    await partWriteBuffer().flushWhere(matches)
+    if (options?.release) partWriteBuffer().cancelWhere(matches)
   }
 
   type UpdatePartInternalInput =
-    | MessageV2.Part
-    | { part: MessageV2.TextPart; delta: string }
-    | { part: MessageV2.ReasoningPart; delta: string }
+    MessageV2.Part | { part: MessageV2.TextPart; delta: string } | { part: MessageV2.ReasoningPart; delta: string }
 
   export async function preparePart(input: MessageV2.Part, ownerScopeID?: string): Promise<MessageV2.Part> {
     let part = input
@@ -2004,27 +1979,28 @@ export namespace Session {
       asPartID(part.id),
     )
     const transactional = Storage.inTransaction()
+    let summary: MessageV2.PartSummary | undefined
     if (delta !== undefined && !transactional) {
-      // The delta is exactly what the streaming producer appended to the part's
-      // text, so the buffer can price this update without re-serializing the
-      // whole accumulated part on every token.
-      partWriteBuffer().defer(part.id, path, part, delta)
+      summary = partWriteBuffer().defer(part.id, path, part as PartContent.Streaming, delta)
     } else {
-      const write = (key: string[], value: MessageV2.Part) =>
-        Storage.transaction(async (tx) => {
-          await assertPartOwner(tx, key)
-          await Storage.write(key, value)
-          if (value.type === "tool" && MessageV2.isUnsettledToolState(value.state))
-            await SessionPauseRecovery.mark({ scopeID, sessionID: value.sessionID })
-          await SessionHistoryDisplay.partWritten(scopeID, value)
-          if (value.type === "text" || value.type === "tool" || value.type === "attachment")
-            await SessionSearchIndex.markDirty(scopeID, asSessionID(value.sessionID))
-          SessionMessageCache.upsertPart(value.sessionID, value)
-          await Bus.publish(MessageV2.Event.PartUpdated, { part: value, delta })
-        })
+      const write = (key: string[], value: MessageV2.Part, commitGuard?: () => void) =>
+        Storage.transaction(
+          async () => {
+            await PartContent.replace(key, value)
+            if (value.type === "tool" && MessageV2.isUnsettledToolState(value.state))
+              await SessionPauseRecovery.mark({ scopeID, sessionID: value.sessionID })
+            await SessionHistoryDisplay.partWritten(scopeID, value)
+            if (value.type === "text" || value.type === "tool" || value.type === "attachment")
+              await SessionSearchIndex.markDirty(scopeID, asSessionID(value.sessionID))
+            SessionMessageCache.upsertPart(value.sessionID, value)
+            await Bus.publish(MessageV2.Event.PartUpdated, { part: value, delta })
+          },
+          { commitGuard },
+        )
       if (transactional) {
         partWriteBuffer().assertDrained(part.id)
         await write(path, part)
+        Storage.afterCommit(() => partWriteBuffer().cancel(part.id))
       } else await partWriteBuffer().writeNow(part.id, path, part, write)
     }
     if (part.type === "tool") {
@@ -2042,7 +2018,7 @@ export namespace Session {
         durable: delta === undefined,
       })
     }
-    if (delta !== undefined && !transactional) await Bus.publish(MessageV2.Event.PartUpdated, { part, delta })
+    if (delta !== undefined && !transactional) await Bus.publish(MessageV2.Event.PartUpdated, { part, delta, summary })
     return part
   }
 
@@ -2075,34 +2051,31 @@ export namespace Session {
         ["openai-compatible", "prompt_cache_miss_tokens"],
         ["openai", "prompt_cache_miss_tokens"],
       ])
-      const cachedInputTokens = input.usage.cachedInputTokens ?? usageCacheHitTokens ?? providerCacheHitTokens ?? 0
-      const excludesCachedTokens = !!(input.metadata?.["anthropic"] || input.metadata?.["bedrock"])
+      const cachedInputTokens =
+        input.usage.inputTokenDetails.cacheReadTokens ?? usageCacheHitTokens ?? providerCacheHitTokens ?? 0
+      const cacheWriteTokens =
+        input.usage.inputTokenDetails.cacheWriteTokens ??
+        providerMetadataNumber(input.metadata, [
+          ["anthropic", "cacheCreationInputTokens"],
+          ["bedrock", "usage", "cacheWriteInputTokens"],
+        ]) ??
+        0
       const safe = (value: number) => {
         if (!Number.isFinite(value)) return 0
         return value
       }
       const adjustedInputTokens =
+        input.usage.inputTokenDetails.noCacheTokens ??
         usageCacheMissTokens ??
         providerCacheMissTokens ??
-        (excludesCachedTokens ? (input.usage.inputTokens ?? 0) : (input.usage.inputTokens ?? 0) - cachedInputTokens)
-
-      // @ai-sdk/google 2.0.49 reports candidatesTokenCount separately from thoughtsTokenCount;
-      // OpenAI 2.0.111 already includes reasoning in output_tokens/completion_tokens.
-      const separateReasoning =
-        (input.model.api.npm === "@ai-sdk/google" || input.model.api.npm === "@ai-sdk/google-vertex") &&
-        input.model.providerID !== "google-vertex-anthropic"
+        Math.max(0, (input.usage.inputTokens ?? 0) - cachedInputTokens - cacheWriteTokens)
 
       const tokens = {
         input: safe(adjustedInputTokens),
-        output: safe((input.usage.outputTokens ?? 0) + (separateReasoning ? (input.usage.reasoningTokens ?? 0) : 0)),
-        reasoning: safe(input.usage?.reasoningTokens ?? 0),
+        output: safe(input.usage.outputTokens ?? 0),
+        reasoning: safe(input.usage?.outputTokenDetails.reasoningTokens ?? 0),
         cache: {
-          write: safe(
-            (input.metadata?.["anthropic"]?.["cacheCreationInputTokens"] ??
-              // @ts-expect-error
-              input.metadata?.["bedrock"]?.["usage"]?.["cacheWriteInputTokens"] ??
-              0) as number,
-          ),
+          write: safe(cacheWriteTokens),
           read: safe(cachedInputTokens),
         },
       }
