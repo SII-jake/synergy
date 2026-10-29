@@ -7,6 +7,7 @@ import { workspaces } from "../workspace-manifest"
 import { partitionSuite, suiteSeconds } from "./suites"
 import { estimateTask, timingProfile, validateTimings, type Timings } from "./timing"
 import type { SourceSnapshot } from "./revision"
+import releasedUpgrade from "../release/released-upgrade-artifacts.json"
 export { changedFiles } from "./selection"
 
 export const ROOT = path.resolve(import.meta.dir, "../..")
@@ -45,7 +46,10 @@ export async function workspaceInputs(snapshot: SourceSnapshot): Promise<Workspa
       const dependency = specifier.startsWith(".")
         ? owner(path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier)))
         : byName.get(specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0]!)
-      if (dependency && dependency !== from) from.testDependencies.push(dependency.name)
+      if (dependency && dependency !== from) {
+        const edges = file.startsWith(`${from.directory}/test/`) ? from.testDependencies : from.dependencies
+        edges.push(dependency.name)
+      }
     }
   }
   // Desktop embeds the Web host and launches the preset runtime without a workspace import.
@@ -58,11 +62,11 @@ export async function workspaceInputs(snapshot: SourceSnapshot): Promise<Workspa
       "packages/computer-protocol",
     ]) {
       const dependency = packages.find((entry) => entry.directory === directory)
-      if (dependency) desktop.testDependencies.push(dependency.name)
+      if (dependency) desktop.dependencies.push(dependency.name)
     }
   return packages.map((entry) => ({
     ...entry,
-    dependencies: entry.dependencies.filter((name) => byName.has(name)),
+    dependencies: [...new Set(entry.dependencies)].filter((name) => byName.has(name)).sort(),
     testDependencies: [...new Set(entry.testDependencies)].filter((name) => byName.has(name)).sort(),
   }))
 }
@@ -155,12 +159,24 @@ export async function catalog(root = ROOT, timingInput?: Timings): Promise<Task[
         outputs: entry.scenarios.length ? ["junit"] : [],
       }),
     ),
+    task("installed-full-released-upgrade", "artifacts", 150, ["packages/cli", "packages/presets"], {
+      profile: "full",
+      variant: "released-upgrade",
+      prerequisites: ["sandbox"],
+      files: [releasedUpgrade.test],
+      scenarios: [releasedUpgrade.scenario],
+      outputs: ["junit"],
+    }),
     task(
       "web-integration",
       "web",
       170,
       ["apps/web", "packages/ui", "packages/plugin", "packages/plugin-kit", "packages/sdk/js"],
-      { prerequisites: ["browser"], profile: "full", files: ["apps/web/test/app-build-css-contract.test.ts"] },
+      {
+        prerequisites: ["browser"],
+        profile: "full",
+        files: ["apps/web/test/app-build-css-contract.test.ts", ...(await collectTests("test/plugin-ui5", root))],
+      },
     ),
     task("desktop", "desktop", 180, ["apps/desktop"], { prerequisites: ["desktop"] }),
     task("smoke", "smoke", 40, ["packages/presets", "packages/server"]),
@@ -216,6 +232,22 @@ export async function catalog(root = ROOT, timingInput?: Timings): Promise<Task[
         package: "packages/local-runtime",
       },
     ),
+    task("macos-signing", "desktop", 30, ["apps/desktop", "packages/plugin-host"], {
+      pool: "macos",
+      variant: "mac-signing",
+      files: [
+        "apps/desktop/test/mac-signing.test.ts",
+        "apps/desktop/test/runtime-seal.test.ts",
+        "apps/desktop/test/packaging.test.ts",
+      ],
+      scenarios: [
+        "native macOS signing seals the final module bytes before the app signature",
+        "signs config-only development apps without inventing a runtime",
+        "propagates real codesign errors from fail-child to the packager",
+        "propagates real codesign errors from fail-app to the packager",
+      ],
+      outputs: ["junit"],
+    }),
     ...[16, 17, 18].map((version) =>
       task(`postgres-${version}`, "postgres", 180, ["packages/harness"], {
         pool: "postgres",
@@ -407,7 +439,7 @@ export async function catalog(root = ROOT, timingInput?: Timings): Promise<Task[
   const times = timingInput ?? validateTimings(await Bun.file(path.join(import.meta.dir, "timings.json")).json())
   const counts: Record<string, number> = {
     "packages/harness": 4,
-    "apps/web": 4,
+    "apps/web": 6,
     "packages/presets": 4,
     "packages/ui": 2,
     "packages/local-runtime": 2,

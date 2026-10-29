@@ -88,7 +88,7 @@ Read the owning architecture document before changing these areas:
 - Cortex child sessions and task outputs: `cortex.md`
 - Plan, Blueprints, BlueprintLoop, Light Loop, and Lattice: `workflows.md`
 - Browser Desktop-native presentation, page collections and identity ownership: `browser-runtime.md`
-- Channels, managed Projects, provider lifecycle, and Native Clarus tasks: `channels.md`
+- Channels, managed Projects, provider lifecycle: `channels.md`
 
 Do not create compatibility paths that violate those contracts. In particular:
 
@@ -122,7 +122,7 @@ bun run test:coverage
 
 Frontend suites run via `bun run --cwd apps/web test` and `bun run --cwd packages/ui test`, both part of the Turbo test graph. Browser capability or App bootstrap changes also run the browser crypto contract and the production-build private HTTP browser smoke in `apps/web/AGENTS.md`.
 
-Coverage has a floor: `bun run coverage:check` enforces per-package thresholds via `script/coverage-exempt.json` (exclusions only through that manifest; every entry carries a reason; broad ones rejected). Run the narrowest relevant check locally and let CI own the full matrix — never default to the full suite for a commit or push. Use `verify local --test <path>` for focused checks and `verify plan` for scope. Hooks reuse identical local static inputs; CI runs independently.
+Coverage has a floor: `bun run coverage:check` enforces per-package thresholds via `script/coverage-exempt.json` (exclusions only through that manifest; every entry carries a reason; broad ones rejected). Run focused checks locally; CI owns the full matrix. Never default to full suites before commits or pushes. Use `verify local --test <path>` for focused checks, `verify plan` for scope, and `verify stability --test <path> --batch` for intermittent failures. Hooks reuse identical local static inputs; CI runs independently.
 
 Never raw `bun test --coverage`/`--parallel` on `packages/harness` — workers drop preload env, writing into the real home. `TestHomeGuardError` blocks without `SYNERGY_TEST_HOME` unless `SYNERGY_ALLOW_REAL_HOME=1`.
 
@@ -146,4 +146,4 @@ Review at least `README.md`, relevant setup/help text, and the owning Skill when
 
 ## Repository Skills
 
-`development-standards` (route changes, capture rules), `architecture` (trace ownership), `develop-frontend`/`integrate-llm` (Web UI, model-backed), `change-server-api`/`change-persistence` (API, durable state), `change-execution-boundaries` (permissions, sandboxing), `change-browser-runtime` (Browser/Desktop presentation), `change-computer-runtime` (native Computer), `change-channel-runtime` (Channels, providers, Clarus), `change-plugin-runtime` (Plugin API), `develop-synergy` (isolated instance), `testing-guide` (fixtures), `develop-benchmark` (evaluation infrastructure), `git-guide` (worktrees, PRs), `add-agent`/`add-cli-command`/`add-tool` (workflows), `find-logs`/`inspect-sessions` (diagnostics), `report-bug` (issue drafting), `find-simplifications` (surface audits), `release-log-workflow` (notes).
+`development-standards` (route changes, capture rules), `architecture` (trace ownership), `develop-frontend`/`integrate-llm` (Web UI, model-backed), `change-server-api`/`change-persistence` (API, durable state), `change-execution-boundaries` (permissions, sandboxing), `change-browser-runtime` (Browser/Desktop presentation), `change-computer-runtime` (native Computer), `change-channel-runtime` (Channels and providers), `change-plugin-runtime` (Plugin API), `develop-synergy` (isolated instance), `testing-guide` (fixtures), `develop-benchmark` (evaluation infrastructure), `git-guide` (worktrees, PRs), `add-agent`/`add-cli-command`/`add-tool` (workflows), `find-logs`/`inspect-sessions` (diagnostics), `report-bug` (issue drafting), `find-simplifications` (surface audits), `release-log-workflow` (notes).

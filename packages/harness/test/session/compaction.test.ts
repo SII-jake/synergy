@@ -54,10 +54,12 @@ describe("Codex remote compaction replay identity", () => {
           providerID: "codex-work",
           modelID: "alias",
           summary: true,
+          compaction: { coveredThrough: { created: 1, messageID: "msg_covered" } },
           finish: "stop",
           metadata: {
             remoteCompaction: {
-              version: 2,
+              version: 3,
+              coveredThrough: { created: 1, messageID: "msg_covered" },
               provider: "openai-responses-compaction",
               implementation: "responses_compaction_v2",
               modelKey: "codex-work/alias",
@@ -521,44 +523,6 @@ describe("util.token.estimateJSON", () => {
     }))
 })
 
-describe("session.compaction.trimMessagesForContext", () => {
-  test("does not retain a tool result after trimming away its assistant tool call", () =>
-    runtime.run(async () => {
-      const assistantToolCall = {
-        role: "assistant",
-        content: [
-          {
-            type: "tool-call",
-            toolCallId: "call_1",
-            toolName: "read",
-            input: { payload: "x".repeat(4_000) },
-          },
-        ],
-      } satisfies ModelMessage
-      const toolResult = {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "call_1",
-            toolName: "read",
-            output: { type: "text", value: "result" },
-          },
-        ],
-      } satisfies ModelMessage
-      const latestUser = {
-        role: "user",
-        content: [{ type: "text", text: "continue" }],
-      } satisfies ModelMessage
-      const messages = [assistantToolCall, toolResult, latestUser]
-      const budget = Token.estimateJSON(toolResult) + Token.estimateJSON(latestUser) + 10
-
-      const trimmed = await SessionCompaction.trimMessagesForContext(messages, budget)
-
-      expect(trimmed.map((message) => message.role)).toEqual(["system", "user"])
-    }))
-})
-
 // ---------------------------------------------------------------------------
 // SessionCompaction.isContextExceeded
 // ---------------------------------------------------------------------------
@@ -599,9 +563,13 @@ describe("session.compaction.isContextExceeded", () => {
       ).toBe(true)
     }))
 
-  test("detects max_tokens keyword", () =>
+  test("does not treat an output token limit as a context overflow", () =>
     runtime.run(() => {
-      expect(SessionCompaction.isContextExceeded(apiError("max_tokens: limit reached for this request"))).toBe(true)
+      expect(SessionCompaction.isContextExceeded(apiError("max_tokens: limit reached for this request"))).toBe(false)
+      expect(SessionCompaction.isContextExceeded(apiError("max_tokens exceeds the model output limit"))).toBe(false)
+      expect(
+        SessionCompaction.isContextExceeded(apiError("This request's max_tokens exceeds the output token limit")),
+      ).toBe(false)
     }))
 
   test("detects context exceeded in responseBody when message is generic", () =>
@@ -727,6 +695,34 @@ describe("session.compaction.hasPendingCompaction", () => {
   test("a summary anchored on a different root does not count", () =>
     runtime.run(() => {
       expect(SessionCompaction.hasPendingCompaction([compactionPart()], [summary("msg_other")], rootID)).toBe(true)
+    }))
+
+  test("no-op requests and completed summaries settle distinct parts without counting empty attempts", () =>
+    runtime.run(() => {
+      const root: MessageV2.WithParts = {
+        info: {
+          id: rootID,
+          sessionID: "session-root",
+          role: "user",
+          time: { created: 1 },
+          agent: "fixture",
+          model: { providerID: "fixture", modelID: "fixture" },
+          metadata: { compactionNoopRequests: ["part_noop"] },
+        },
+        parts: [],
+      }
+      const parts = ["part_noop", "part_summarized", "part_pending"].map((id) => ({ ...compactionPart(), id }))
+      const empty = assistant()
+      empty.info.parentID = rootID
+      empty.info.metadata = { compactionAttempt: { state: "empty", reason: "no-history" } }
+      const messages = [root, summary(), empty]
+      expect(SessionCompaction.hasPendingCompaction(parts.slice(0, 2), messages, rootID)).toBe(false)
+      expect(SessionCompaction.hasPendingCompaction(parts, messages, rootID)).toBe(true)
+      root.info.metadata!.compactionNoopRequests = ["part_noop", "part_pending"]
+      expect(SessionCompaction.hasPendingCompaction(parts, messages, rootID)).toBe(false)
+      expect(
+        SessionCompaction.hasPendingCompaction([...parts, { ...compactionPart(), id: "part_next" }], messages, rootID),
+      ).toBe(true)
     }))
 })
 

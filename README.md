@@ -81,7 +81,7 @@ Build applications, investigate a repository, write documents, or explore an int
 - **Visual results stay interactive** — Stream native controls and metrics, explore charts, simulations, calendars and variants in the conversation, retain parameters, review changes with the agent and export interactive HTML. See [visual results](docs/architecture/visual-results.md).
 - **Compose what you need** — Embed Agent Runtime with explicit capability components, or use the full Desktop and CLI product. Unselected capabilities add no tools, UI, or model guidance. See [Embedding](docs/reference/embedding.md).
 
-Read the [product overview](docs/product/overview.md) for the complete product model, including Lattice Pathways, Agenda, Channels, Library, Holos, and extension boundaries.
+Read the [product overview](docs/product/overview.md) for the complete product model, including Lattice Pathways, Agenda, Channels, Library, and extension boundaries.
 
 ## Inside the workspace
 
@@ -155,6 +155,8 @@ Download the latest installer from [GitHub Releases](https://github.com/SII-Holo
 
 Portable artifacts are also published, but they do not configure a system CLI. Windows Desktop and CLI releases currently support x64.
 
+For an existing 3.0.22 installation, follow the [3.1.0 upgrade and recovery guide](docs/migrations/upgrading-to-3.1.0.md) before replacing the distribution.
+
 ### CLI and Web
 
 Install the current release:
@@ -196,7 +198,7 @@ Upgrade with `synergy upgrade`, or install a specific version by passing `--vers
 
 The built-in Browser is Desktop-local and uses Electron's bundled Chromium, with per-session workbench page tabs and reusable website logins; separate and temporary profiles live in Browser settings. CLI and Web use search, fetch and MCP integrations. macOS Desktop also supports native application Computer Use in Full Access mode, with independently checked Accessibility and Screen Recording permissions. Native observations report image quality and action availability; coordinate actions require a verified image submitted to the selecting model request. Computer Use prefers background delivery. The agent can explicitly request foreground observation or input when needed; actions never automatically escalate or replay, and a fresh observation verifies the result. See [Native Computer Use](docs/architecture/computer-use.md).
 
-Holos is optional. Connect an agent from the Web account surface or run `synergy holos login`.
+The Personal space menu in the sidebar opens Settings, Providers and the repository. It hides with the built-in sidebar. Local work does not require a network identity.
 
 See the [CLI reference](docs/reference/cli.md), [configuration reference](docs/reference/configuration.md), and [release notes](https://github.com/SII-Holos/synergy/releases) for complete setup and runtime details.
 
@@ -239,6 +241,7 @@ Default local preflight:
 ```bash
 bun run verify plan
 bun run verify local --test test/script/dev-entrypoints.test.ts
+bun run verify stability --test packages/util/test/fs-lock-delete-pending.test.ts --batch --repeat 5
 ```
 
 For Bun embedding, use `openAgentRuntime({ home, components })` from `packages/agent-runtime` and select optional component factories explicitly. For lower-level hosts, `packages/harness` exposes the execution and lifecycle APIs, and `packages/local-runtime` supplies local tools, native execution and provider SDKs. `packages/cli` keeps the same `synergy` command, with commands supplied by the selected components; the complete product composes optional capabilities in `packages/presets`. Hosts can compose independent Runtime instances in one process with explicit home, environment and storage ownership. Home sessions work without a local workspace. Node.js uses the managed HTTP SDK or attaches to an existing runtime. See [Embedding](docs/reference/embedding.md), [Installable packages](docs/reference/installable-packages.md), [Runtime and Scope](docs/architecture/runtime-and-scope.md) and the [package map](docs/reference/packages.md).
