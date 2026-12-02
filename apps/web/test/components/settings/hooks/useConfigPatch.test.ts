@@ -7,9 +7,17 @@ import { ensureInit } from "../../../../src/components/settings/hooks/useSetting
 import { defaultSettingsState } from "../../../../src/components/settings/types"
 
 describe("settings config patch", () => {
-  test("file group draft defaults to patch and saves independently of default Agent", () => {
+  test("compaction threshold saves values down to 20%", () => {
     const state = defaultSettingsState("enter")
-    expect(state.agents.fileToolGroup).toBe("patch")
+    state.runtime.compactionOverflowThreshold = "0.20"
+    expect(buildPatch({ cfg: {}, state, originalMcps: {} }).compaction).toMatchObject({ overflowThreshold: 0.2 })
+    state.runtime.compactionOverflowThreshold = "0.10"
+    expect(buildPatch({ cfg: {}, state, originalMcps: {} })).not.toHaveProperty("compaction")
+  })
+  test("agent and file group drafts use Atlas and text replacement defaults", () => {
+    const state = defaultSettingsState("enter")
+    expect(state.agents.defaultAgent).toBe("atlas")
+    expect(state.agents.fileToolGroup).toBe("replace")
     expect(buildPatch({ cfg: {}, state, originalMcps: {} })).not.toHaveProperty("fileToolGroup")
     state.agents.fileToolGroup = "hashline"
     const patch = buildPatch({ cfg: {}, state, originalMcps: {} })
@@ -290,7 +298,7 @@ describe("settings config patch", () => {
     const state = defaultSettingsState("enter")
 
     const patch = buildPatch({
-      cfg: { default_agent: TEST_AGENT_NAME } as Config,
+      cfg: { default_agent: "atlas" } as Config,
       state,
       originalMcps: {},
     })
@@ -414,6 +422,33 @@ describe("settings config patch", () => {
     })
 
     expect(patch.execution).toEqual({ agentWorkers: 3, policyWorkers: 2 })
+  })
+
+  test("persists the configured automatic retry count", () => {
+    const state = defaultSettingsState("enter")
+    state.runtime.retryMaxAttempts = "3"
+
+    expect(
+      buildPatch({
+        cfg: { retry: { maxAttempts: 10 } } as Config,
+        state,
+        originalMcps: {},
+      }).retry,
+    ).toEqual({ maxAttempts: 3 })
+  })
+
+  test("persists unlimited automatic retries without changing the finite value", () => {
+    const state = defaultSettingsState("enter")
+    state.runtime.retryMaxAttempts = "20"
+    state.runtime.retryUnlimited = "true"
+
+    expect(
+      buildPatch({
+        cfg: { retry: { maxAttempts: 20, unlimited: false } } as Config,
+        state,
+        originalMcps: {},
+      }).retry,
+    ).toEqual({ maxAttempts: 20, unlimited: true })
   })
 
   test("clearing the agent worker pool size removes the explicit ceiling", () => {

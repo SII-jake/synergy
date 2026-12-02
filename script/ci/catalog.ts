@@ -210,11 +210,15 @@ export async function catalog(root = ROOT, timingInput?: Timings): Promise<Task[
         "packages/util",
         "packages/lsp",
         "packages/formatter",
+        "packages/plugin-host",
       ],
       {
         pool: "windows",
         variant: "native",
         package: "packages/local-runtime",
+        scenarios: [
+          "Windows application signatures ignore inherited PowerShell 7 modules without weakening publisher checks",
+        ],
       },
     ),
     task("windows-desktop", "windows", 120, ["apps/desktop"], {

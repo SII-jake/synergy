@@ -29,6 +29,7 @@ import { SessionMemoryPressure } from "./memory-pressure"
 import { SessionLifecycle } from "./lifecycle"
 import { ObservabilityMetrics } from "../observability/metrics"
 import { SessionWorkspaceRuntime } from "./workspace-runtime"
+import { z } from "zod"
 
 const log = Log.create({ service: "session.manager" })
 
@@ -73,15 +74,20 @@ export namespace SessionManager {
   export type SessionMail = SessionMail.User | SessionMail.Assistant
 
   export type LoopPhase = "starting" | "running" | "stopping"
-  export type ExecutionPhase =
-    | "preparing"
-    | "queued_agent"
-    | "running_agent"
-    | "authorizing_tools"
-    | "queued_tools"
-    | "running_tools"
-    | "waiting_background"
-    | "stopping"
+  export const ExecutionPhase = z
+    .enum([
+      "preparing",
+      "waiting_resources",
+      "queued_agent",
+      "running_agent",
+      "authorizing_tools",
+      "queued_tools",
+      "running_tools",
+      "waiting_background",
+      "stopping",
+    ])
+    .meta({ ref: "SessionExecutionPhase" })
+  export type ExecutionPhase = z.infer<typeof ExecutionPhase>
 
   export interface LoopLease {
     readonly sessionID: string
@@ -585,12 +591,8 @@ export namespace SessionManager {
     if (lease.signal.aborted) return
     const { SessionInbox } = await import("./inbox")
     await Storage.transaction(async () => {
-      const session = await requireSession(lease.sessionID)
       for (const item of await SessionInbox.peekSteer(lease.sessionID)) {
-        if (
-          item.message?.metadata?.source === "session_send" &&
-          item.message.metadata.sourceSessionID === session.cortex?.parentSessionID
-        )
+        if (item.message?.metadata?.source === "session_send")
           await SessionInbox.failScheduledTask(lease.sessionID, item.id)
       }
     })
@@ -1006,6 +1008,12 @@ export namespace SessionManager {
     mail: SessionMail
     waitForProcessing?: boolean
     sourceSessionID?: string
+    /**
+     * Agent-to-agent mail joins the target's current task when that task can still
+     * consume a steer. Admission depends only on that capability, never on who is
+     * sending; without this intent the mail stays a new task.
+     */
+    joinCurrentTask?: boolean
   }): Promise<SessionInbox.Item | void> {
     const { SessionInbox } = await import("./inbox")
     const session = await getSession(input.target)
@@ -1040,16 +1048,13 @@ export namespace SessionManager {
 
     let item: SessionInbox.Item
     {
-      using control = input.sourceSessionID ? await Lock.write(`session-control:${session.id}`) : undefined
+      using control = input.joinCurrentTask ? await Lock.write(`session-control:${session.id}`) : undefined
       item = await Storage.transaction(async () => {
         const current = await requireSession(session.id)
         const owner = getRuntime(session.id)?.owner
         const steer =
-          input.sourceSessionID !== undefined &&
-          current.parentID === input.sourceSessionID &&
-          current.cortex?.parentSessionID === input.sourceSessionID &&
-          current.cortex.executionRole === "delegated_subagent" &&
-          current.cortex.status === "running" &&
+          input.joinCurrentTask === true &&
+          (!current.cortex || current.cortex.status === "running") &&
           !current.paused &&
           !current.time.archived &&
           !current.history?.rollback?.canUnrollback &&

@@ -150,6 +150,52 @@ describe("ProviderTransform.options - setCacheKey", () => {
   })
 })
 
+describe("ProviderTransform.sessionAssistantIdentity", () => {
+  test("derives a stable Claude Code protocol user_id from the session ID", () => {
+    const identity = ProviderTransform.sessionAssistantIdentity("test-session-123")
+
+    expect(identity).toMatch(
+      /^user_synergy_account__session_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
+    expect(ProviderTransform.sessionAssistantIdentity("test-session-123")).toBe(identity)
+    expect(ProviderTransform.sessionAssistantIdentity("test-session-456")).not.toBe(identity)
+    expect(identity).not.toContain("test-session-123")
+  })
+})
+
+describe("ProviderTransform.options - Anthropic session user_id", () => {
+  const sessionID = "test-session-123"
+
+  const anthropicModel = {
+    id: "anthropic/claude-3-5-sonnet",
+    providerID: "anthropic",
+    api: {
+      id: "claude-3-5-sonnet-20241022",
+      url: "https://api.anthropic.com",
+      npm: "@ai-sdk/anthropic",
+    },
+    name: "Claude 3.5 Sonnet",
+    capabilities: {},
+    options: {},
+  } as any
+
+  test("injects metadata.userId for the anthropic transport", () => {
+    const result = ProviderTransform.options(anthropicModel, sessionID, {})
+
+    expect(result.metadata).toEqual({ userId: ProviderTransform.sessionAssistantIdentity(sessionID) })
+  })
+
+  test("leaves other transports without metadata.userId", () => {
+    const deepseekModel = {
+      ...anthropicModel,
+      providerID: "deepseek",
+      api: { id: "deepseek-chat", url: "https://api.deepseek.com", npm: "@ai-sdk/openai-compatible" },
+    } as any
+
+    expect(ProviderTransform.options(deepseekModel, sessionID, {}).metadata).toBeUndefined()
+  })
+})
+
 describe("ProviderTransform.message - system-layout Anthropic-style cache boundary", () => {
   const mockModel = {
     providerID: "google-vertex",
@@ -673,6 +719,31 @@ describe("ProviderTransform.message - DeepSeek reasoning content", () => {
         input: { command: "echo hello" },
       },
     ])
+    const sent = ProviderTransform.message(
+      result as any[],
+      {
+        id: "deepseek/deepseek-chat",
+        providerID: "deepseek",
+        api: { id: "deepseek-chat", url: "https://api.deepseek.com", npm: "@ai-sdk/openai-compatible" },
+        name: "DeepSeek Chat",
+        capabilities: {
+          temperature: true,
+          reasoning: true,
+          attachment: false,
+          toolcall: true,
+          input: { text: true, audio: false, image: false, video: false, pdf: false },
+          output: { text: true, audio: false, image: false, video: false, pdf: false },
+          interleaved: { field: "reasoning_content" },
+        },
+        cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+        limit: { context: 128000, output: 8192 },
+        status: "active",
+        options: {},
+        headers: {},
+        release_date: "2023-04-01",
+      } as any,
+    )
+    expect(sent[0].providerOptions?.openaiCompatible?.reasoning_content).toBe("Let me think about this...")
     expect(result[0].providerOptions?.openaiCompatible?.reasoning_content).toBe("Let me think about this...")
   })
 
@@ -1107,7 +1178,8 @@ describe("ProviderTransform.message - anthropic empty content filtering", () => 
       {
         role: "assistant",
         content: [
-          { type: "reasoning", text: "Thinking..." },
+          { type: "reasoning", text: "Thinking...", providerOptions: { anthropic: { signature: "sig" } } },
+          { type: "reasoning", text: "Unsigned..." },
           { type: "text", text: "" },
           { type: "text", text: "Result" },
         ],
@@ -1118,7 +1190,11 @@ describe("ProviderTransform.message - anthropic empty content filtering", () => 
 
     expect(result).toHaveLength(1)
     expect(result[0].content).toHaveLength(2)
-    expect(result[0].content[0]).toEqual({ type: "reasoning", text: "Thinking..." })
+    expect(result[0].content[0]).toEqual({
+      type: "reasoning",
+      text: "Thinking...",
+      providerOptions: { anthropic: { signature: "sig" } },
+    })
     expect(result[0].content[1]).toEqual({ type: "text", text: "Result" })
   })
 

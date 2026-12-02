@@ -7,6 +7,8 @@ description: Add, modify, or review Synergy capability classification, control p
 
 For Environment execution, retain selected Workspace use until checkpoint publication. Verify Linux completion evidence before supervisor cleanup removes its receipt, then persist that proof in the coordinator. Test container destruction and reallocation after a failed upload, cancellation before activation, and file-host shutdown while writes are queued. Native provider tests must inject an isolated coordinator into both Workspace access and the Environment provider; never migrate the host-wide coordination ledger from a test fixture.
 
+Bundled Execution Host images must retain local module resolution for every supervisor subprocess. Keep native libraries in immutable image paths and private state `noexec`; verify real Docker command, PTY and recovery tests after native package publication. A parent's `--no-install` flag does not propagate to separately spawned Bun workers.
+
 For unavailable directory recovery, distinguish receipt release from filesystem effects. Direct-directory detachment may release its watcher and receipt after immutable reference validation and lifecycle exclusion; materialized detachment must verify physical identity before deletion. Test replacement preservation, rejected stale references, retained active users and canonical rebinding. Never weaken file-access identity validation to make recovery succeed.
 
 Declare execution needs separately from Workspace needs. Resolve the target before requesting its containment verdict, and use the common process completion promise through saving. Test queued cancellation before activation and background ownership after foreground abort listeners detach. Real Bash resolver fixtures must carry the execution declaration so they exercise target-side preparation. Local Runtime's fixture supplies one private coordinator to both file admission and native execution.
@@ -55,6 +57,8 @@ For multi-target approvals, exercise both ask/deny target orders before publicat
 Update the architecture document when the pipeline, profile semantics, capability contract, workspace boundary, or sandbox guarantee changes. Update `git-guide`, `add-tool`, or `change-plugin-runtime` when their executable workflow depends on the new classification.
 
 ## Handoff
+
+For Executor storage reclamation, verify saved output replay, duplicate dispatch, repeated release, restart after partial cleanup and independently retained shared blobs. Uploads need an explicit mount/checkpoint owner before publication; execution before-images remain retained until the execution is saved. Do not collect by age or delete an entire shared blob directory while another owner can still reference it. Test native providers as well as Docker tmpfs allocations.
 
 For embedded tool admission, register ToolPolicySource before composition seals. Test catalog narrowing for visible and deferred tools, denial before resource acquisition, exact message/call identity, cancellation and independent Runtime instances. Keep host authority independent of permission and sandbox decisions; do not export the resolver, processor or scheduler to hosts.
 

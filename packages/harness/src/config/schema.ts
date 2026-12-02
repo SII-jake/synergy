@@ -10,6 +10,8 @@ import { ModelRole } from "../provider/model-role"
 import { ConfigExtensions } from "./extensions"
 import { FeaturePreferences } from "@ericsanchezok/synergy-util/features"
 
+export const DEFAULT_SESSION_RETRY_MAX_ATTEMPTS = 10
+
 export const SandboxConfig = z
   .object({
     enabled: z.boolean().optional().describe("Enable the sandbox runtime when available (default: true)"),
@@ -682,7 +684,7 @@ export const CoreInfo = z
           .nullable()
           .optional()
           .describe(
-            "Maximum number of isolated Agent workers (default: derived from the effective memory limit, capped by available CPUs and 64, never below agentWorkerMinIdle). Pass null to clear the explicit ceiling and derive it from the machine.",
+            "Maximum number of isolated Agent workers (default: derived from available CPUs, capped at 64, never below agentWorkerMinIdle; actual admission also checks current memory). Pass null to clear the explicit ceiling and derive it from the machine.",
           ),
         agentWorkerMinIdle: z
           .number()
@@ -706,14 +708,14 @@ export const CoreInfo = z
           .nonnegative()
           .max(32_768)
           .optional()
-          .describe("Maximum queued Agent turns waiting for a worker (default: 256)"),
+          .describe("Maximum queued model requests waiting for resource admission (default: 256)"),
         agentQueueMaxMb: z
           .number()
           .int()
           .positive()
           .max(4_096)
           .optional()
-          .describe("Maximum aggregate queued Agent-turn payload size in MiB (default: 256)"),
+          .describe("Maximum aggregate retained model admission payload size in MiB (default: 256)"),
         agentWorkerMaxTurns: z
           .number()
           .int()
@@ -728,7 +730,7 @@ export const CoreInfo = z
           .max(131_072)
           .optional()
           .describe(
-            "Hard RSS limit in MiB for an Agent worker; the soft recycle watermark is half this value (default: 3072)",
+            "Hard RSS limit in MiB for an Agent worker; the soft recycle watermark is half this value (unset by default)",
           ),
         agentWorkerMaxHeapMb: z
           .number()
@@ -737,7 +739,7 @@ export const CoreInfo = z
           .max(131_072)
           .optional()
           .describe(
-            "Hard heap-used limit in MiB for an Agent worker; the soft recycle watermark is half this value (default: 2048)",
+            "Hard heap-used limit in MiB for an Agent worker; the soft recycle watermark is half this value (unset by default)",
           ),
         agentWorkerIdleBaselineRecycle: z
           .boolean()
@@ -962,13 +964,13 @@ export const CoreInfo = z
         "Default variant (e.g. low, medium, high, xhigh) applied per model role. Requires the resolved model to support the named variant. A null value clears the role's variant",
       ),
     fileToolGroup: FileToolGroup.optional().describe(
-      "File read/write interface for all local Agents in this Scope: replace (text replacement), hashline (line-anchored editing), or patch (patch editing, default). Does not change permissions.",
+      "File read/write interface for all local Agents in this Scope: replace (text replacement, default), hashline (line-anchored editing), or patch (patch editing). Does not change permissions.",
     ),
     default_agent: z
       .string()
       .optional()
       .describe(
-        "Default agent to use when none is specified. Must be a visible primary agent. Falls back to Pico, then another visible primary if unavailable.",
+        "Default agent to use when none is specified. Must be a visible primary agent. Falls back to Atlas, then another visible primary if unavailable.",
       ),
     username: z.string().optional().describe("Custom username to display in conversations instead of system username"),
     agent: z
@@ -1036,13 +1038,31 @@ export const CoreInfo = z
           .describe("Seconds before unanswered questions auto-expire (0 = no timeout, default 3600 = 1h)"),
       })
       .optional(),
+    retry: z
+      .object({
+        maxAttempts: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe(
+            `Additional model attempts after retryable provider failures (0 = disabled, default: ${DEFAULT_SESSION_RETRY_MAX_ATTEMPTS})`,
+          ),
+        unlimited: z
+          .boolean()
+          .optional()
+          .describe("Retry eligible session model failures without an attempt cap (default: false)"),
+      })
+      .strict()
+      .optional()
+      .describe("Automatic session model retry configuration"),
     compaction: z
       .object({
         auto: z.boolean().optional().describe("Enable automatic compaction when context is full (default: true)"),
         prune: z.boolean().optional().describe("Enable pruning of old tool outputs (default: true)"),
         overflowThreshold: z
           .number()
-          .min(0.5)
+          .min(0.2)
           .max(1)
           .optional()
           .describe("Fraction of usable context that triggers auto-compaction (default: 0.85)"),

@@ -545,14 +545,14 @@ Compaction settings are owned by the Runtime domain (`120-runtime.jsonc`):
 }
 ```
 
-| Field                          | Required | Default | Description                                                                                 |
-| ------------------------------ | -------- | ------- | ------------------------------------------------------------------------------------------- |
-| `compaction.auto`              | no       | `true`  | Enable automatic compaction when the measured prompt crosses the soft budget                |
-| `compaction.prune`             | no       | `true`  | Prune eligible old tool outputs when the existing prompt budget reports pressure            |
-| `compaction.overflowThreshold` | no       | `0.85`  | Fraction of the input envelope that triggers auto-compaction; constrained to `0.5`–`1`      |
-| `compaction.maxHistoryImages`  | no       | `8`     | Maximum historical images sent as base64 per request; older images become text placeholders |
+| Field                          | Required | Default | Description                                                                                  |
+| ------------------------------ | -------- | ------- | -------------------------------------------------------------------------------------------- |
+| `compaction.auto`              | no       | `true`  | Enable automatic compaction when the measured prompt crosses the soft budget                 |
+| `compaction.prune`             | no       | `true`  | Prune eligible old tool outputs when the existing prompt budget reports pressure             |
+| `compaction.overflowThreshold` | no       | `0.85`  | Fraction of the visible input window that triggers auto-compaction; constrained to `0.2`–`1` |
+| `compaction.maxHistoryImages`  | no       | `8`     | Maximum historical images sent as base64 per request; older images become text placeholders  |
 
-The soft budget is `floor(inputEnvelope * overflowThreshold)`. The input envelope is the usable input for models with an explicit input limit, and `context - output - margin` for shared-context models only when reserving output and margin leaves a positive remainder; fully shared or near-window output declarations otherwise use the model's usable input. The margin is `min(32000, max(2048, ceil(context * 0.05)))`. See [LLM loop and compaction](../architecture/llm-loop.md#prompt-budget) for the full budgeting model. Prompt pressure first permits eligible pruning and remeasurement. If no response space remains, automatic compaction receives one root-scoped recovery attempt before Synergy stops locally with an actionable error; with automatic compaction disabled, it stops after pruning cannot relieve that overflow. The `prune` and `auto` switches are independent. An explicit per-request output limit remains effective when model context metadata is unavailable. `SYNERGY_DISABLE_AUTOCOMPACT=1` and `SYNERGY_DISABLE_PRUNE=1` force `auto` and `prune` off for the process.
+The soft budget is `floor(inputEnvelope * overflowThreshold)`. The input envelope is the explicit input limit when present, otherwise the model context. Declared output is clamped per request to the remaining context after a margin of `min(32000, max(2048, ceil(context * 0.05)))`; it does not lower the compaction threshold. See [LLM loop and compaction](../architecture/llm-loop.md#prompt-budget) for the full budgeting model. Prompt pressure first permits eligible pruning and remeasurement. If no response space remains, automatic compaction receives one root-scoped recovery attempt before Synergy stops locally with an actionable error; with automatic compaction disabled, it stops after pruning cannot relieve that overflow. The `prune` and `auto` switches are independent. An explicit per-request output limit remains effective when model context metadata is unavailable. `SYNERGY_DISABLE_AUTOCOMPACT=1` and `SYNERGY_DISABLE_PRUNE=1` force `auto` and `prune` off for the process.
 
 ## Runtime Boss Mode
 
@@ -750,7 +750,7 @@ Diagnostic variables are not persisted preferences. Use domain configuration for
 
 ## File read/write tool group
 
-Set `fileToolGroup` in the existing `60-agents.jsonc` domain. The values are `replace` (Text replacement / 文本替换), `hashline` (Line-anchored editing / 行锚编辑), and `patch` (Patch editing / 补丁编辑). The universal fallback is `patch`. The existing Agent runtime Settings page stages this global preference through Save/Discard; project domain files and configuration import use the normal project override layer. Removing an override reveals the lower layer, or `patch` when absent everywhere.
+Set `fileToolGroup` in the existing `60-agents.jsonc` domain. The values are `replace` (Text replacement / 文本替换), `hashline` (Line-anchored editing / 行锚编辑), and `patch` (Patch editing / 补丁编辑). The universal fallback is `replace`. The existing Agent runtime Settings page stages this global preference through Save/Discard; project domain files and configuration import use the normal project override layer. Removing an override reveals the lower layer, or `replace` when absent everywhere.
 
 This setting changes the local file interface independently of Agent and model selection. It does not grant permission, install an optional component, or configure external agents' own tools. Existing permission-only interface switching must be replaced by an explicit group setting. Existing `read`/`edit` and concrete-tool restrictions remain authoritative; a conflicting `edit: deny` can leave the selected interface read-only. No migration deletes these restrictions or falls back to another group. See [file tool interfaces](../architecture/workspace-and-files.md#file-tool-interfaces) for the member table, search modes and patch failure guarantees.
 

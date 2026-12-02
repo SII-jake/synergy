@@ -69,6 +69,8 @@ Use **Atlas** for general work, **Forge** for software engineering, and **Pico**
 
 Build applications, investigate a repository, write documents, or explore an interactive result in the same workbench. Review file changes beside the conversation, open an artifact in Desktop's native Browser, and retain reusable memory and experience in Library. Agents can explicitly [present existing resources](docs/architecture/workbench-presentation.md) through a confirmed frontend request without taking keyboard focus. Skills, MCP, plugins, and Channels extend the selected runtime. [The product overview](docs/product/overview.md) covers these workflows.
 
+Opt-in [Session long-term summaries](docs/architecture/session-and-messages.md#session-long-term-summary) maintain a separate Markdown record across compactions within one Session, independently of reusable Library memory. Inspect the saved content in the read-only Long-term summary Workbench panel.
+
 ## What makes Synergy different
 
 - **Durable by default** — Keep recoverable sessions attached to an explicit home or project Scope, with complete history even when older model context is compacted.
@@ -155,7 +157,7 @@ Download the latest installer from [GitHub Releases](https://github.com/SII-Holo
 
 Portable artifacts are also published, but they do not configure a system CLI. Windows Desktop and CLI releases currently support x64.
 
-For an existing 3.0.22 installation, follow the [3.1.0 upgrade and recovery guide](docs/migrations/upgrading-to-3.1.0.md) before replacing the distribution.
+For an existing 3.0.22 installation, follow the [3.1 upgrade and recovery guide](docs/migrations/upgrading-to-3.1.md) before replacing the distribution.
 
 ### CLI and Web
 

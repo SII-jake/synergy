@@ -353,7 +353,7 @@ function buildRuntimePatch(cfg: Config, state: SettingsState, patch: Record<stri
   const compaction = {
     auto: runtime.compactionAuto === "true",
     prune: runtime.compactionPrune === "true",
-    overflowThreshold: boundedNumber(runtime.compactionOverflowThreshold, 0.5, 1),
+    overflowThreshold: boundedNumber(runtime.compactionOverflowThreshold, 0.2, 1),
     maxHistoryImages: nonNegativeInteger(runtime.compactionMaxHistoryImages),
     codexRemote: runtime.compactionCodexRemote === "true",
   }
@@ -376,6 +376,21 @@ function buildRuntimePatch(cfg: Config, state: SettingsState, patch: Record<stri
   const currentCortexConcurrency = cfg.cortex?.maxConcurrentTasks ?? Number(UI_DEFAULTS.cortexConcurrency)
   if (cortexConcurrency !== undefined && cortexConcurrency !== currentCortexConcurrency) {
     patch.cortex = { maxConcurrentTasks: cortexConcurrency }
+  }
+
+  const retryMaxAttempts = nonNegativeInteger(runtime.retryMaxAttempts)
+  const currentRetryMaxAttempts = cfg.retry?.maxAttempts ?? Number(UI_DEFAULTS.retryMaxAttempts)
+  const retryUnlimited = runtime.retryUnlimited === "true"
+  const currentRetryUnlimited = cfg.retry?.unlimited === true
+  const retry: Record<string, unknown> = {}
+  if (retryMaxAttempts !== undefined && retryMaxAttempts !== currentRetryMaxAttempts) {
+    retry.maxAttempts = retryMaxAttempts
+  }
+  if (retryUnlimited !== currentRetryUnlimited) {
+    retry.unlimited = retryUnlimited
+  }
+  if (Object.keys(retry).length) {
+    patch.retry = { ...(cfg.retry ?? {}), ...retry }
   }
 
   // A cleared field must send null, not undefined: the SDK JSON serializer

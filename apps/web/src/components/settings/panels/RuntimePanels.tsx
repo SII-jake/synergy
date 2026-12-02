@@ -4,7 +4,12 @@ import { settingsFieldCopy } from "../settings-field-copy"
 import type { MessageDescriptor } from "@lingui/core"
 
 import { useLingui } from "@lingui/solid"
-import type { Agent, AgentWorkerCapacityStatus, CortexConcurrencyStatus } from "@ericsanchezok/synergy-sdk/client"
+import type {
+  Agent,
+  AgentWorkerCapacityStatus,
+  CortexConcurrencyStatus,
+  ResourceStatus,
+} from "@ericsanchezok/synergy-sdk/client"
 import { For, Show } from "solid-js"
 import { TextField } from "@ericsanchezok/synergy-ui/text-field"
 import { Switch } from "@ericsanchezok/synergy-ui/switch"
@@ -20,7 +25,6 @@ import {
 } from "../components/SettingsPrimitives"
 import type { AgentsStore, RuntimeStore } from "../types"
 import type { DesktopShellEnvironmentDiagnostics } from "@/context/platform"
-import { concurrencyPressureState } from "./runtime-concurrency-model"
 import { agentWorkerCapacityDisplay } from "./runtime-agent-workers-model"
 import { translateDescriptor } from "@/locales/translate"
 
@@ -105,10 +109,15 @@ const codexRemoteRowDesc = {
 }
 
 const overflowOpts = [
-  { value: "0.70", label: { id: "settings.runtime.compaction.overflow.70", message: "70%" } },
-  { value: "0.80", label: { id: "settings.runtime.compaction.overflow.80", message: "80%" } },
+  { value: "0.2", label: { id: "settings.runtime.compaction.overflow.20", message: "20%" } },
+  { value: "0.3", label: { id: "settings.runtime.compaction.overflow.30", message: "30%" } },
+  { value: "0.4", label: { id: "settings.runtime.compaction.overflow.40", message: "40%" } },
+  { value: "0.5", label: { id: "settings.runtime.compaction.overflow.50", message: "50%" } },
+  { value: "0.6", label: { id: "settings.runtime.compaction.overflow.60", message: "60%" } },
+  { value: "0.7", label: { id: "settings.runtime.compaction.overflow.70", message: "70%" } },
+  { value: "0.8", label: { id: "settings.runtime.compaction.overflow.80", message: "80%" } },
   { value: "0.85", label: { id: "settings.runtime.compaction.overflow.85", message: "85%" } },
-  { value: "0.90", label: { id: "settings.runtime.compaction.overflow.90", message: "90%" } },
+  { value: "0.9", label: { id: "settings.runtime.compaction.overflow.90", message: "90%" } },
   { value: "0.95", label: { id: "settings.runtime.compaction.overflow.95", message: "95%" } },
 ]
 const maxImageOpts = [
@@ -144,6 +153,16 @@ const agentWorkersRowDesc = {
 const agentWorkersPlaceholder = {
   id: "settings.runtime.agents.agentWorkers.placeholder",
   message: "Auto",
+}
+const retryMaxAttemptsRowTitle = settingsFieldCopy.retryMaxAttempts
+const retryMaxAttemptsRowDesc = {
+  id: "settings.runtime.agents.retryMaxAttempts.desc",
+  message: "Additional attempts after transient model request failures. Set 0 to disable automatic retries.",
+}
+const retryUnlimitedRowTitle = settingsFieldCopy.retryUnlimited
+const retryUnlimitedRowDesc = {
+  id: "settings.runtime.agents.retryUnlimited.desc",
+  message: "Continue retrying eligible model failures until the request is cancelled or its deadline expires.",
 }
 const invokeRowTitle = settingsFieldCopy.invokeTimeout
 const invokeRowDesc = {
@@ -317,6 +336,7 @@ export function TimeoutsPanel(props: {
   onDefaultAgentChange: (agent: string) => void
   concurrencyStatus?: CortexConcurrencyStatus
   capacityStatus?: AgentWorkerCapacityStatus
+  resourceStatus?: ResourceStatus
   fieldError?: (key: keyof RuntimeStore) => string | undefined
   popoverLayer?: HTMLElement
 }) {
@@ -326,23 +346,32 @@ export function TimeoutsPanel(props: {
   const displayedConcurrency = () =>
     managedByEnvironment() ? String(environmentConcurrency()) : props.runtime.cortexConcurrency
   const concurrencyStateLabel = () => {
-    const pressure = concurrencyPressureState(props.concurrencyStatus)
-    if (pressure?.managed) {
-      return _({
-        id: "settings.runtime.agents.concurrency.memoryLimitManaged",
-        message: "Managed by environment · Memory safety limit active: {value}",
-        values: { value: pressure.value },
-      })
-    }
-    if (pressure) {
-      return _({
-        id: "settings.runtime.agents.concurrency.memoryLimit",
-        message: "Memory safety limit active: {value}. New tasks will queue until pressure drops.",
-        values: { value: pressure.value },
-      })
-    }
     if (managedByEnvironment()) return _(managedByEnvLabel)
     return undefined
+  }
+
+  const resourceReason = () => {
+    const reason = props.resourceStatus?.reason
+    if (reason === "available") return _({ id: "settings.runtime.resources.available", message: "Ready for new work" })
+    if (reason === "execution_capacity")
+      return _({ id: "settings.runtime.resources.capacity", message: "Waiting for an execution slot" })
+    if (reason === "recovering")
+      return _({ id: "settings.runtime.resources.recovering", message: "Resuming gradually as memory recovers" })
+    if (reason === "headroom")
+      return _({ id: "settings.runtime.resources.headroom", message: "Waiting for more available memory" })
+    if (reason === "memory_pressure")
+      return _({
+        id: "settings.runtime.resources.constrained",
+        message: "Starting less work while memory is under pressure",
+      })
+    if (reason === "incomplete_sample")
+      return _({
+        id: "settings.runtime.resources.incomplete",
+        message: "Memory information is incomplete; starting work gradually",
+      })
+    if (reason === "critical_pressure")
+      return _({ id: "settings.runtime.resources.blocked", message: "New work paused until memory pressure eases" })
+    return _({ id: "settings.runtime.resources.unavailable", message: "Waiting for current resource information" })
   }
 
   const agentWorkerStateLabel = () => {
@@ -365,6 +394,24 @@ export function TimeoutsPanel(props: {
   return (
     <SettingsPage title={_(agentsPageTitle)} description={_(agentsPageDesc)}>
       <SettingsSection title={_(agentSectionTitle)}>
+        <Show when={props.resourceStatus}>
+          {(status) => (
+            <SettingRow
+              trailing={undefined}
+              title={_({ id: "settings.runtime.resources.title", message: "Resource admission" })}
+              description={resourceReason()}
+              stateLabel={_({
+                id: "settings.runtime.resources.counts",
+                message: "{active} active stages · {queued} waiting · {memory} MiB available for new work",
+                values: {
+                  active: status().active,
+                  queued: status().queued,
+                  memory: Math.floor(status().headroomBytes / 1024 ** 2),
+                },
+              })}
+            />
+          )}
+        </Show>
         <SettingRow
           title={_(coauthorRowTitle)}
           description={_(coauthorRowDesc)}
@@ -431,6 +478,34 @@ export function TimeoutsPanel(props: {
               placeholder={_(agentWorkersPlaceholder)}
               class="settings-row-control-text"
               onChange={(value) => props.onRuntimeChange("agentWorkers", value)}
+            />
+          }
+        />
+        <SettingRow
+          title={_(retryMaxAttemptsRowTitle)}
+          description={_(retryMaxAttemptsRowDesc)}
+          trailing={
+            <TextField
+              type="number"
+              min="0"
+              step="1"
+              value={props.runtime.retryMaxAttempts}
+              validationState={props.fieldError?.("retryMaxAttempts") ? "invalid" : "valid"}
+              error={props.fieldError?.("retryMaxAttempts")}
+              placeholder="10"
+              disabled={props.runtime.retryUnlimited === "true"}
+              class="settings-row-control-text"
+              onChange={(value) => props.onRuntimeChange("retryMaxAttempts", value)}
+            />
+          }
+        />
+        <SettingRow
+          title={_(retryUnlimitedRowTitle)}
+          description={_(retryUnlimitedRowDesc)}
+          trailing={
+            <Switch
+              checked={props.runtime.retryUnlimited === "true"}
+              onChange={(value) => props.onRuntimeChange("retryUnlimited", value ? "true" : "false")}
             />
           }
         />
