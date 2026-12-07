@@ -844,7 +844,7 @@ async function runPrepare(repoRoot: string, bunPath: string): Promise<number> {
   if (platform === "darwin") await (await import("../packages/harness/script/build-sqlite")).buildSqlite()
   if (platform === "linux") {
     const { buildWatcher } = await import("../packages/local-runtime/script/build-watcher")
-    await buildWatcher()
+    await buildWatcher({ local: true })
   }
   if (platform !== "linux" && platform !== "win32") return 0
 

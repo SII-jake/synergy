@@ -11,9 +11,9 @@ const binding = path.join(owner, `.artifacts/watcher/linux-${process.arch}-glibc
 const report = process.platform === "linux" ? process.report?.getReport() : undefined
 const linuxGlibc = !!(report as { header?: { glibcVersionRuntime?: string } } | undefined)?.header?.glibcVersionRuntime
 
-async function run(args: string[], env: NodeJS.ProcessEnv = process.env) {
+async function run(args: string[], env: NodeJS.ProcessEnv = process.env, timeout = 30_000) {
   const child = Bun.spawn(args, { env, stdout: "pipe", stderr: "pipe" })
-  const timer = setTimeout(() => child.kill("SIGKILL"), 30_000)
+  const timer = setTimeout(() => child.kill("SIGKILL"), timeout)
   try {
     const [code, stdout, stderr] = await Promise.all([
       child.exited,
@@ -30,6 +30,32 @@ async function run(args: string[], env: NodeJS.ProcessEnv = process.env) {
 }
 
 describe.skipIf(!linuxGlibc)("built Linux watcher in Bun", () => {
+  test("builds locally without Docker using verified Node headers", async () => {
+    await fs.mkdir(path.join(owner, ".artifacts"), { recursive: true })
+    const directory = await fs.mkdtemp(path.join(owner, ".artifacts/watcher-local-test-"))
+    try {
+      await fs.mkdir(path.join(directory, "script"), { recursive: true })
+      await fs.copyFile(path.join(owner, "script/build-watcher.ts"), path.join(directory, "script/build-watcher.ts"))
+      await fs.cp(path.join(owner, "script/watcher"), path.join(directory, "script/watcher"), { recursive: true })
+      await fs.copyFile(path.join(owner, "package.json"), path.join(directory, "package.json"))
+      const docker = path.join(directory, "docker")
+      await Bun.write(docker, "#!/bin/sh\nexit 97\n")
+      await fs.chmod(docker, 0o755)
+      await run(
+        [process.execPath, path.join(directory, "script/build-watcher.ts"), "--local"],
+        { ...process.env, PATH: `${directory}:${process.env.PATH ?? ""}` },
+        120_000,
+      )
+      const receipt = await Bun.file(
+        path.join(directory, `.artifacts/watcher/linux-${process.arch}-glibc/receipt.json`),
+      ).json()
+      expect(receipt.node_headers).toBe("22.23.2")
+      expect(receipt.node_headers_sha256).toBe("daaf13ec5d45a38bbcfcff06d0723f72a6813b89ab27bb5af2ac8e1f6259dde0")
+    } finally {
+      await fs.rm(directory, { recursive: true, force: true })
+    }
+  }, 120_000)
+
   test.each(["before", "after"])(
     "loads ONNX %s a subscription with recursive ignores",
     async (order) => {

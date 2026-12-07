@@ -5,7 +5,9 @@ import { createRequire } from "node:module"
 const owner = path.resolve(import.meta.dir, "..")
 const require = createRequire(path.join(owner, "package.json"))
 const PATCH = "parcel-2.6.0-eintr-1"
-export const WATCHER_BUILD_IMAGE = "node:22.23.2-bullseye"
+const NODE_HEADERS_VERSION = "22.23.2"
+const NODE_HEADERS_SHA256 = "daaf13ec5d45a38bbcfcff06d0723f72a6813b89ab27bb5af2ac8e1f6259dde0"
+export const WATCHER_BUILD_IMAGE = `node:${NODE_HEADERS_VERSION}-bullseye`
 const sources = [
   "binding",
   "Watcher",
@@ -30,11 +32,50 @@ async function run(args: string[], cwd: string) {
   }
 }
 
+function headersDigest(bytes: Uint8Array) {
+  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
+}
+
+async function prepareNodeHeaders(stage: string) {
+  // Provenance: https://nodejs.org/dist/v22.23.2/SHASUMS256.txt
+  // Local adaptation: pin and verify the same Node headers as the glibc build image without requiring Docker.
+  const archiveName = `node-v${NODE_HEADERS_VERSION}-headers.tar.gz`
+  const cache = path.join(owner, ".artifacts/watcher/headers")
+  const archive = path.join(cache, archiveName)
+  await fs.mkdir(cache, { recursive: true })
+  const cached = Bun.file(archive)
+  if (!(await cached.exists()) || headersDigest(await cached.bytes()) !== NODE_HEADERS_SHA256) {
+    const response = await fetch(`https://nodejs.org/dist/v${NODE_HEADERS_VERSION}/${archiveName}`, {
+      signal: AbortSignal.timeout(120_000),
+    })
+    if (!response.ok) throw new Error(`Watcher headers download failed: HTTP ${response.status}`)
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const digest = headersDigest(bytes)
+    if (digest !== NODE_HEADERS_SHA256)
+      throw new Error(
+        `Watcher headers checksum mismatch: expected ${NODE_HEADERS_SHA256}, received ${digest} (${bytes.length} bytes)`,
+      )
+    const temporary = path.join(cache, `.${archiveName}.${crypto.randomUUID()}.tmp`)
+    try {
+      await Bun.write(temporary, bytes)
+      await fs.rename(temporary, archive)
+    } finally {
+      await fs.rm(temporary, { force: true })
+    }
+  }
+  await run(["tar", "-xzf", archive, "--strip-components=1", `node-v${NODE_HEADERS_VERSION}/include`], stage)
+  const headers = "include/node"
+  if (!(await Bun.file(path.join(stage, headers, "node_api.h")).exists()))
+    throw new Error("Watcher headers are incomplete")
+  return headers
+}
+
 export async function buildWatcher(options: { arch?: string; libc?: string; local?: boolean; headers?: string } = {}) {
   const arch = options.arch ?? process.arch
   const libc = options.libc ?? "glibc"
   if (!["x64", "arm64"].includes(arch) || !["glibc", "musl"].includes(libc))
     throw new Error("Unsupported watcher target")
+  const customHeaders = options.local && options.headers ? path.resolve(options.headers) : undefined
   const source = path.dirname(require.resolve("@parcel/watcher/package.json"))
   if ((await Bun.file(path.join(source, "package.json")).json()).version !== "2.6.0")
     throw new Error("Watcher source must be pinned to 2.6.0")
@@ -53,7 +94,8 @@ export async function buildWatcher(options: { arch?: string; libc?: string; loca
     .update(hash)
     .update(arch)
     .update(libc)
-  for (const root of [path.join(source, "src"), addon]) {
+    .update(customHeaders ?? (options.local ? NODE_HEADERS_SHA256 : "docker"))
+  for (const root of [path.join(source, "src"), addon, ...(customHeaders ? [customHeaders] : [])]) {
     const files = await Array.fromAsync(new Bun.Glob("**/*.{cc,hh,h,json}").scan({ cwd: root, onlyFiles: true }))
     for (const file of files.sort()) identityHash.update(file).update(await Bun.file(path.join(root, file)).bytes())
   }
@@ -95,7 +137,7 @@ export async function buildWatcher(options: { arch?: string; libc?: string; loca
       "-DINOTIFY",
       "-DBRUTE_FORCE",
       "-Iaddon",
-      `-I${options.local ? (options.headers ?? "/usr/local/include/node") : "/usr/local/include/node"}`,
+      `-I${options.local ? (customHeaders ?? (await prepareNodeHeaders(stage))) : "/usr/local/include/node"}`,
       ...sources,
       "-pthread",
       "-o",
@@ -148,7 +190,8 @@ export async function buildWatcher(options: { arch?: string; libc?: string; loca
         libc,
         sha256,
         compiler: compile,
-        node_headers: "22.23.2",
+        node_headers: NODE_HEADERS_VERSION,
+        node_headers_sha256: options.local && !customHeaders ? NODE_HEADERS_SHA256 : undefined,
       }),
     )
     await fs.mkdir(target, { recursive: true })
